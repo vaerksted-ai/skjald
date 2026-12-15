@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import { log } from "./log.js";
-import type { SubStatus } from "./tiers.js";
+import { refundTopups, type SubStatus } from "./tiers.js";
 
 /**
  * Stripe is how a Mac (or any install outside the App Store) buys a plan. The App Store sells the same tiers; both write
@@ -121,6 +121,7 @@ export interface StripeCheckoutSession {
   payment_status?: string;
   customer?: string | null;
   client_reference_id?: string | null;
+  payment_intent?: string | null;
   amount_total?: number | null;
   currency?: string | null;
   metadata?: Record<string, string>;
@@ -149,14 +150,38 @@ async function recordTopup(client: { query: Pool["query"] }, cfg: Config, sessio
   if (!accountId) return "no_account";
   // The completed event and the delayed-payment event can both arrive for one session: the session id keeps it to one balance row.
   await client.query(
-    "INSERT INTO topups (id, account_id, hours, words, amount, currency) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING",
-    [session.id, accountId, hours, hours * wordsPerTopupHour(cfg), session.amount_total ?? null, session.currency ?? null],
+    "INSERT INTO topups (id, account_id, hours, words, amount, currency, payment_intent) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING",
+    [session.id, accountId, hours, hours * wordsPerTopupHour(cfg), session.amount_total ?? null, session.currency ?? null, session.payment_intent ?? null],
   );
   return "topup";
 }
 
+/** The part of a Charge we read for a refund. */
+export interface StripeCharge {
+  id: string;
+  payment_intent?: string | null;
+  refunded?: boolean;
+}
+
+/**
+ * A fully refunded card payment takes its top-up hours off the balance. A partial refund is left alone (the customer keeps the hours
+ * and a person decides), and a refund of anything that is not a top-up changes nothing.
+ */
+async function refundTopup(client: { query: Pool["query"] }, charge: StripeCharge): Promise<"ignored" | "topup_refunded" | "topup_partial_refund"> {
+  if (!charge.payment_intent) return "ignored";
+  if (!charge.refunded) {
+    const t = await client.query("SELECT 1 FROM topups WHERE payment_intent = $1", [charge.payment_intent]);
+    return (t.rowCount ?? 0) > 0 ? "topup_partial_refund" : "ignored";
+  }
+  return (await refundTopups(client, "payment_intent", charge.payment_intent)) > 0 ? "topup_refunded" : "ignored";
+}
+
 /** Records one webhook event. Returns what happened, for the log. Safe to call twice with the same event. */
-export async function applyEvent(pool: Pool, cfg: Config, event: StripeEvent): Promise<"duplicate" | "ignored" | "recorded" | "no_account" | "topup"> {
+export async function applyEvent(
+  pool: Pool,
+  cfg: Config,
+  event: StripeEvent,
+): Promise<"duplicate" | "ignored" | "recorded" | "no_account" | "topup" | "topup_refunded" | "topup_partial_refund"> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -167,6 +192,11 @@ export async function applyEvent(pool: Pool, cfg: Config, event: StripeEvent): P
     }
     if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
       const outcome = await recordTopup(client, cfg, event.data.object as unknown as StripeCheckoutSession);
+      await client.query("COMMIT");
+      return outcome;
+    }
+    if (event.type === "charge.refunded") {
+      const outcome = await refundTopup(client, event.data.object as unknown as StripeCharge);
       await client.query("COMMIT");
       return outcome;
     }

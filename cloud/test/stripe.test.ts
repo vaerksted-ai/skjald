@@ -305,6 +305,63 @@ describe("the routes", () => {
     expect(st).toMatchObject({ usedWords: 0, topupWords: 81000, limitWords: 117000 });
   });
 
+  it("a full card refund takes the top-up hours off the balance, a partial one and an unrelated charge do not, and a repeated purchase event does not bring them back", async () => {
+    const { standing } = await import("../src/tiers.js");
+    const { id } = await signedIn("topup-refund@example.com");
+    const post = async (type: string, obj: Record<string, unknown>) => {
+      const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, created: ++eventClock, data: { object: obj } });
+      return app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
+    };
+    const planBody = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_refund", lookup: "skjald_cloud_29_monthly", metadata: { account_id: id } })));
+    await app().request("/v1/webhooks/stripe", { method: "POST", body: planBody, headers: { "stripe-signature": sign(planBody) } });
+    const session = { id: "cs_refund", mode: "payment", payment_status: "paid", payment_intent: "pi_refund", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" } };
+    await post("checkout.session.completed", session);
+    const balance = async () => (await standing(pool, cfg, id, new Date(NOW))).topupWords;
+    expect(await balance()).toBe(90000);
+
+    await post("charge.refunded", { id: "ch_other", payment_intent: "pi_not_ours", refunded: true }); // not a top-up
+    await post("charge.refunded", { id: "ch_nopi", refunded: true }); // no payment on the charge
+    await post("charge.refunded", { id: "ch_part", payment_intent: "pi_refund", refunded: false }); // part of the money back
+    expect(await balance()).toBe(90000);
+    expect((await pool.query("SELECT refunded_at FROM topups WHERE id = 'cs_refund'")).rows[0].refunded_at).toBeNull();
+
+    expect((await post("charge.refunded", { id: "ch_full", payment_intent: "pi_refund", refunded: true })).status).toBe(200);
+    expect(await balance()).toBe(0);
+    expect((await pool.query("SELECT refunded_at FROM topups WHERE id = 'cs_refund'")).rows[0].refunded_at).not.toBeNull();
+
+    // The delayed-payment event for the same session arrives late: the refunded row stays refunded.
+    await post("checkout.session.async_payment_succeeded", session);
+    expect(await balance()).toBe(0);
+    expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [id])).rows[0].n).toBe(1);
+  });
+
+  it("hours already used from a refunded top-up are not taken from the next top-up", async () => {
+    const { standing } = await import("../src/tiers.js");
+    const { id } = await signedIn("topup-refund-used@example.com");
+    const post = async (type: string, obj: Record<string, unknown>) => {
+      const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, created: ++eventClock, data: { object: obj } });
+      return app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
+    };
+    const planBody = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_refund_used", lookup: "skjald_cloud_29_monthly", metadata: { account_id: id } })));
+    await app().request("/v1/webhooks/stripe", { method: "POST", body: planBody, headers: { "stripe-signature": sign(planBody) } });
+    const pack = (n: string) => ({ id: `cs_${n}`, mode: "payment", payment_status: "paid", payment_intent: `pi_${n}`, amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" } });
+    const balance = async () => (await standing(pool, cfg, id, new Date(NOW))).topupWords;
+    await post("checkout.session.completed", pack("first"));
+    // Four of the ten hours are used (36,000 words) before the refund.
+    await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial, counted_at, from_topup) VALUES ($1,$2,36000,false,$3,36000)", [randomUUID(), id, new Date(NOW)]);
+    expect(await balance()).toBe(54000);
+
+    await post("charge.refunded", { id: "ch_first", payment_intent: "pi_first", refunded: true });
+    expect(await balance()).toBe(0);
+    expect((await pool.query("SELECT absorbed_words::int AS n FROM topups WHERE id = 'cs_first'")).rows[0].n).toBe(36000); // the shortfall, recorded
+    await post("charge.refunded", { id: "ch_first", payment_intent: "pi_first", refunded: true }); // the same event again
+    expect((await pool.query("SELECT absorbed_words::int AS n FROM topups WHERE id = 'cs_first'")).rows[0].n).toBe(36000);
+
+    // A fresh pack is worth its full ten hours: the old shortfall is not charged to it.
+    await post("checkout.session.completed", pack("second"));
+    expect(await balance()).toBe(90000);
+  });
+
   it("still refuses a tier that is not sold by card", async () => {
     const { token } = await signedIn("enterprise-try@example.com");
     const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "enterprise" }) });

@@ -195,4 +195,16 @@ CREATE TABLE topups (
 CREATE INDEX topups_account ON topups (account_id);
 ALTER TABLE usage_words ADD COLUMN IF NOT EXISTS from_topup int NOT NULL DEFAULT 0;`,
   },
+  {
+    version: 209,
+    name: "topup_refunds",
+    // A refunded top-up stays as a row (so a repeated purchase event cannot credit it again) but no longer counts toward the balance.
+    // payment_intent is the Stripe payment behind a card top-up: a refund event names the payment, not the Checkout session.
+    // absorbed_words is the part of a refunded pack that was already spent: it stays counted as used, so it is not taken from the next pack.
+    sql: `
+ALTER TABLE topups ADD COLUMN IF NOT EXISTS refunded_at timestamptz;
+ALTER TABLE topups ADD COLUMN IF NOT EXISTS payment_intent text;
+ALTER TABLE topups ADD COLUMN IF NOT EXISTS absorbed_words bigint NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS topups_payment_intent ON topups (payment_intent) WHERE payment_intent IS NOT NULL;`,
+  },
 ];

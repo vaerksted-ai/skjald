@@ -170,7 +170,7 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
     // Words taken from the top-up balance do not count against the plan's own allowance: they are paid for twice otherwise.
     const u = await pool.query("SELECT COALESCE(sum(words - from_topup),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
     const bal = await pool.query(
-      "SELECT (SELECT COALESCE(sum(words),0) FROM topups WHERE account_id = $1) - (SELECT COALESCE(sum(from_topup),0) FROM usage_words WHERE account_id = $1) AS n",
+      "SELECT (SELECT COALESCE(sum(CASE WHEN refunded_at IS NULL THEN words ELSE absorbed_words END),0) FROM topups WHERE account_id = $1) - (SELECT COALESCE(sum(from_topup),0) FROM usage_words WHERE account_id = $1) AS n",
       [accountId],
     );
     const topupWords = Math.max(0, Number(bal.rows[0].n));
@@ -181,6 +181,26 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
   const used = Number(u.rows[0].n);
   const last = subs.sort((a, b) => b.periodEnd.getTime() - a.periodEnd.getTime())[0] ?? null;
   return { mode: "trial", tier: null, subscription: last, limitWords: trialLimit, usedWords: used, reservedWords, periodStart: null, periodEnd: null, trialWordsLeft: Math.max(0, trialLimit - used) };
+}
+
+/**
+ * Takes refunded top-up packs off the balance, once. `by` picks the pack: its own id (Apple) or the Stripe payment behind it (card).
+ * Hours already used are not taken back: if the pack was partly spent, the spent part would otherwise stay subtracted and eat into
+ * the NEXT pack the customer buys. So the shortfall (what the refund removes beyond what was left) is written on the refunded row
+ * as absorbed_words, and the balance counts it back. Nothing is charged for it. Returns how many packs were marked.
+ */
+export async function refundTopups(client: { query: Pool["query"] }, by: "id" | "payment_intent", value: string): Promise<number> {
+  const packs = await client.query(`SELECT id, account_id, words FROM topups WHERE ${by} = $1 AND refunded_at IS NULL ORDER BY created_at, id FOR UPDATE`, [value]);
+  for (const p of packs.rows) {
+    const bal = await client.query(
+      "SELECT (SELECT COALESCE(sum(CASE WHEN refunded_at IS NULL THEN words ELSE absorbed_words END),0) FROM topups WHERE account_id = $1) - (SELECT COALESCE(sum(from_topup),0) FROM usage_words WHERE account_id = $1) AS n",
+      [p.account_id],
+    );
+    const words = Number(p.words);
+    const absorbed = Math.min(words, Math.max(0, words - Number(bal.rows[0].n)));
+    await client.query("UPDATE topups SET refunded_at = now(), absorbed_words = $2 WHERE id = $1", [p.id, absorbed]);
+  }
+  return packs.rows.length;
 }
 
 export type SubmitDecision =
