@@ -1,5 +1,6 @@
 use super::builtin::{BoxFuture, BuiltinGenerator};
 use super::client::{generate_summary, LLMProvider, LlmCompletion};
+use super::language_detection::detect_summary_language;
 use super::templates::Template;
 use reqwest::Client;
 use tokio_util::sync::CancellationToken;
@@ -62,6 +63,11 @@ fn resolve_final_language_action(
             _ => FinalLanguageAction::NormalizeEnglish,
         },
     }
+}
+
+/// Whether `markdown` is English prose, by the same detector that picks a meeting's language.
+fn is_english(markdown: &str) -> bool {
+    detect_summary_language(&[markdown.to_string()]).language.as_deref() == Some("en")
 }
 
 fn english_normalization_system_prompt() -> &'static str {
@@ -435,6 +441,12 @@ async fn combine_notes(
         if notes.len() <= 1 {
             break;
         }
+        // The report is written from all the notes at once when they fit its prompt. Merging
+        // them first is a whole model call (about as long as the notes) that only copies them.
+        if rough_token_count(&notes.join("\n---\n")) <= final_budget {
+            info!("Notes from {} transcript sections fit the report's prompt; not merging them", notes.len());
+            break;
+        }
         let groups = group_notes(&notes, group_budget);
         if groups.len() == notes.len() {
             // No two notes fit one call: shorten each so the next round can pair them.
@@ -632,6 +644,11 @@ pub async fn generate_meeting_summary(
                 .map_err(|error| format!("Translation to {language} failed: {error}"))?;
                 reasoning_stripped |= translated.reasoning_stripped;
                 (translated.markdown, false)
+            }
+            FinalLanguageAction::NormalizeEnglish if is_english(&english_markdown) => {
+                // Already English: the pass would write the same report out a second time.
+                info!("The report is already in English; skipping the English normalization pass");
+                (english_markdown.clone(), false)
             }
             FinalLanguageAction::NormalizeEnglish => {
                 step.wait_in_front().await?;
@@ -1156,7 +1173,8 @@ mod resume_tests {
         };
         let notes = vec!["n".repeat(100); 6];
         let mut stripped = false;
-        let merged = combine_notes(&step, notes, 80, 800, &mut stripped).await.unwrap();
+        // The report's budget is smaller than the notes, so they have to be merged.
+        let merged = combine_notes(&step, notes, 80, 10, &mut stripped).await.unwrap();
         assert_eq!(merged, "## Topics\n- merged");
         // Round one: three calls with two notes each. Round two: one call with the three results.
         let calls = model.asked("<summaries>");
@@ -1165,6 +1183,122 @@ mod resume_tests {
             assert_eq!(call.matches("\n---\n").count(), 1, "two notes per call");
         }
         assert_eq!(calls[3].matches("\n---\n").count(), 2, "three notes in the last call");
+    }
+
+    #[tokio::test]
+    async fn notes_that_fit_the_report_are_not_merged_first() {
+        let model = Scripted::new();
+        let client = Client::new();
+        let provider = LLMProvider::BuiltInAI;
+        let step = Step {
+            client: &client, provider: &provider, model_name: "m", api_key: "", ollama_endpoint: None,
+            custom_openai_endpoint: None, max_tokens: None, temperature: None, top_p: None,
+            builtin: Some(&model), cancellation_token: None, progress: None,
+        };
+        let notes = vec!["## Topics\n- one".to_string(), "## Topics\n- two".to_string(), "## Topics\n- three".to_string()];
+        let mut stripped = false;
+        let kept = combine_notes(&step, notes, 80, 800, &mut stripped).await.unwrap();
+        assert!(model.prompts.lock().unwrap().is_empty(), "no model call");
+        assert_eq!(kept, "## Topics\n- one\n---\n## Topics\n- two\n---\n## Topics\n- three");
+    }
+
+    /// A built-in model whose report is English prose, and which counts its calls.
+    struct EnglishReport {
+        calls: Mutex<usize>,
+    }
+
+    impl BuiltinGenerator for EnglishReport {
+        fn generate<'a>(
+            &'a self,
+            _model_name: &'a str,
+            _system_prompt: &'a str,
+            _user_prompt: &'a str,
+            _cancellation_token: Option<&'a CancellationToken>,
+        ) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move {
+                *self.calls.lock().unwrap() += 1;
+                Ok("## Summary\nThe team agreed to move the launch to the first week of March because the municipality needs more time to test the new system. Anna will send the revised plan to everyone on Friday.".to_string())
+            })
+        }
+    }
+
+    async fn write_up_calls(text: &str, summary_language: Option<&str>, detected: Option<&str>) -> (usize, GeneratedMeetingSummary) {
+        let model = EnglishReport { calls: Mutex::new(0) };
+        let generated = generate_meeting_summary(
+            &Client::new(), &LLMProvider::BuiltInAI, "m", "", text, "", "t", &template(), 4000, None, None, None,
+            None, None, Some(&model), None, summary_language, detected, None, None,
+        )
+        .await
+        .unwrap();
+        let calls = *model.calls.lock().unwrap();
+        (calls, generated)
+    }
+
+    #[tokio::test]
+    async fn an_english_report_is_not_written_out_again_in_english() {
+        // A Danish meeting written up in English: the report comes back in English, so one call.
+        let (calls, generated) = write_up_calls("Vi flytter lanceringen til marts.", Some("en"), Some("da")).await;
+        assert_eq!(calls, 1);
+        assert!(!generated.normalization_fallback);
+        assert!(generated.final_markdown.contains("first week of March"));
+        // Nothing known about the meeting's language: still one call.
+        let (calls, _) = write_up_calls("Vi flytter lanceringen til marts.", None, None).await;
+        assert_eq!(calls, 1);
+    }
+
+    #[tokio::test]
+    async fn a_report_that_is_not_english_is_still_normalized() {
+        struct Danish(Mutex<usize>);
+        impl BuiltinGenerator for Danish {
+            fn generate<'a>(
+                &'a self, _m: &'a str, _s: &'a str, _u: &'a str, _c: Option<&'a CancellationToken>,
+            ) -> BoxFuture<'a, Result<String, String>> {
+                Box::pin(async move {
+                    *self.0.lock().unwrap() += 1;
+                    Ok("## Resumé\nHoldet blev enige om at flytte lanceringen til første uge i marts, fordi kommunen har brug for mere tid til at afprøve det nye system. Anna sender den rettede plan til alle på fredag.".to_string())
+                })
+            }
+        }
+        let model = Danish(Mutex::new(0));
+        generate_meeting_summary(
+            &Client::new(), &LLMProvider::BuiltInAI, "m", "", "Vi flytter lanceringen.", "", "t", &template(), 4000,
+            None, None, None, None, None, Some(&model), None, Some("en"), Some("da"), None, None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(*model.0.lock().unwrap(), 2, "the report and the normalization pass");
+    }
+
+    #[tokio::test]
+    async fn a_short_report_mixing_danish_and_english_is_still_normalized() {
+        /// A built-in model that always returns the same report and counts its calls.
+        struct Fixed(Mutex<usize>, &'static str);
+        impl BuiltinGenerator for Fixed {
+            fn generate<'a>(
+                &'a self, _m: &'a str, _s: &'a str, _u: &'a str, _c: Option<&'a CancellationToken>,
+            ) -> BoxFuture<'a, Result<String, String>> {
+                Box::pin(async move {
+                    *self.0.lock().unwrap() += 1;
+                    Ok(self.1.to_string())
+                })
+            }
+        }
+        // Mostly Danish with English words in it, and one that is only a few lines long.
+        let reports = [
+            "## Resumé\nMødet handlede om deadline og workshop. Vi tager en follow-up på mandag.",
+            "## Resumé\nKommunen vil have en demo af appen. Vi sender en pricing og en roadmap i næste uge.",
+        ];
+        for report in reports {
+            assert!(!is_english(report), "a report that is mostly Danish must not count as English: {report}");
+            let model = Fixed(Mutex::new(0), report);
+            generate_meeting_summary(
+                &Client::new(), &LLMProvider::BuiltInAI, "m", "", "Vi flytter lanceringen.", "", "t", &template(), 4000,
+                None, None, None, None, None, Some(&model), None, Some("en"), Some("da"), None, None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(*model.0.lock().unwrap(), 2, "the report and the normalization pass: {report}");
+        }
     }
 
     #[tokio::test]
@@ -1193,9 +1327,10 @@ mod resume_tests {
 
         assert_eq!(model.asked("<transcript_chunk>").len(), chunks.len() - 1, "only the unfinished sections are written");
         assert_eq!(*kept.saved.lock().unwrap(), chunks.len() - 1, "each new section is kept as it finishes");
+        assert!(model.asked("<summaries>").is_empty(), "notes that fit the report are not merged first");
         assert!(
-            model.asked("<summaries>")[0].contains("- earlier"),
-            "the kept notes go into the merge in their place"
+            model.asked("<transcript_chunks>")[0].contains("- earlier"),
+            "the kept notes go into the report in their place"
         );
         assert_eq!(generated.successful_chunk_count, chunks.len() as i64);
         assert_eq!(generated.final_markdown, "## Summary\nDone.");
