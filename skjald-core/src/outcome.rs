@@ -867,6 +867,10 @@ impl SummaryService {
                             }
                         }
                         info!("Summary saved successfully for meeting_id: {}", meeting_id);
+                        // New text nobody has read: a Reviewed mark on the old text no longer holds.
+                        if let Err(error) = crate::professional::clear_reviewed(&pool, &meeting_id).await {
+                            warn!("Could not reset the review mark for {}: {}", meeting_id, error);
+                        }
                         // The Home row and the Session tag say "ON DEVICE" from this.
                         if let Err(error) =
                             crate::timeline::record_processed_on(&pool, &meeting_id, crate::timeline::ProcessedOn::Device).await
