@@ -146,6 +146,20 @@ pub async fn set_reviewed(
     Ok(at)
 }
 
+/// Puts the meeting back to Draft after its write-up was replaced by a new one, so an export or Send never
+/// says Reviewed on text nobody has read. Does nothing for a meeting that is already a Draft.
+pub async fn clear_reviewed(pool: &SqlitePool, meeting_id: &str) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE meetings SET reviewed_at = NULL, updated_at = ? WHERE id = ? AND reviewed_at IS NOT NULL",
+    )
+    .bind(Utc::now())
+    .bind(meeting_id)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|e| format!("Failed to reset the review mark: {}", e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,6 +230,26 @@ mod tests {
         assert_eq!(filing(&pool, "m1").await.unwrap().reviewed_at, at);
         assert_eq!(set_reviewed(&pool, "m1", false).await.unwrap(), None);
         assert_eq!(filing(&pool, "m1").await.unwrap().reviewed_at, None);
+    }
+
+    #[tokio::test]
+    async fn a_new_write_up_puts_a_reviewed_meeting_back_to_draft() {
+        let pool = test_pool().await;
+        meeting(&pool, "m1").await;
+        meeting(&pool, "m2").await;
+        set_subject(&pool, "m1", Some("Case 2026-114")).await.unwrap();
+        set_reviewed(&pool, "m1", true).await.unwrap();
+        set_reviewed(&pool, "m2", true).await.unwrap();
+        clear_reviewed(&pool, "m1").await.unwrap();
+        let m1 = filing(&pool, "m1").await.unwrap();
+        assert_eq!(m1.reviewed_at, None, "back to Draft");
+        assert_eq!(m1.subject.as_deref(), Some("Case 2026-114"), "person or case kept");
+        assert!(
+            filing(&pool, "m2").await.unwrap().reviewed_at.is_some(),
+            "another meeting is untouched"
+        );
+        clear_reviewed(&pool, "m1").await.unwrap();
+        clear_reviewed(&pool, "nope").await.unwrap();
     }
 
     #[tokio::test]

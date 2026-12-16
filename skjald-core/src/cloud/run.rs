@@ -249,6 +249,10 @@ pub async fn store_outcome(env: &OutcomeEnv, pool: &SqlitePool, meeting_id: &str
             if let Err(e) = crate::timeline::record_processed_on(pool, meeting_id, crate::timeline::ProcessedOn::Cloud).await {
                 log::warn!("Could not record where the outcome for {} was written: {}", meeting_id, e);
             }
+            // New text nobody has read: a Reviewed mark on the old text no longer holds.
+            if let Err(e) = crate::professional::clear_reviewed(pool, meeting_id).await {
+                log::warn!("Could not reset the review mark for {}: {}", meeting_id, e);
+            }
             crate::meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
             super::processing::mark_cloud_processed(pool, meeting_id).await;
             // Host work (tag rule, "outcome ready" notification), then prompt the open screens.
