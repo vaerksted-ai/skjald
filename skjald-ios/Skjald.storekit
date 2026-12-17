@@ -23,7 +23,7 @@
           "locale": "sv_SE"
         }
       ],
-      "productID": "3007",
+      "productID": "3008",
       "referenceName": "Cloud 10 hours",
       "type": "Consumable"
     }
@@ -64,7 +64,7 @@
               "locale": "sv_SE"
             }
           ],
-          "productID": "3008",
+          "productID": "3007",
           "recurringSubscriptionPeriod": "P1M",
           "referenceName": "Cloud Unlimited",
           "subscriptionGroupID": "22428239",

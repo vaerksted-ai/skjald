@@ -17,7 +17,7 @@ let other = StoreEntitlement(productId: "something.else", expiresAt: "2027-01-01
 check(PlanLogic.plan(from: []) == .free, "nothing is free")
 check(PlanLogic.plan(from: [other]) == .free, "another product is not ours")
 check(SkjaldTier.cloud29.productID == "3005" && SkjaldTier.cloud59.productID == "3006", "product ids as in App Store Connect")
-check(SkjaldTier.cloudUnlimited.productID == "3008" && SkjaldTier.tier(forProduct: "3008") == .cloudUnlimited, "Cloud Unlimited is product 3008 (assumed until App Store Connect assigns it)")
+check(SkjaldTier.cloudUnlimited.productID == "3007" && SkjaldTier.tier(forProduct: "3007") == .cloudUnlimited, "Cloud Unlimited is product 3007")
 check(SkjaldTier.cloud29.next == .cloud59 && SkjaldTier.cloud59.next == .cloudUnlimited && SkjaldTier.cloudUnlimited.next == nil, "the sheet offers the plan one step up, and Cloud Unlimited has none")
 check(SkjaldTier.cloud29.rank < SkjaldTier.cloud59.rank && SkjaldTier.cloud59.rank < SkjaldTier.cloudUnlimited.rank, "Cloud Unlimited ranks above Cloud 59, which ranks above Cloud 29")
 check(SkjaldTier.allCases == [.cloud29, .cloud59, .cloudUnlimited], "the sheet lists the rows from the least to the most")
@@ -194,7 +194,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
         // groupNumber: 1 is the highest level in App Store Connect; Cloud Unlimited outranks Cloud 59, which outranks Cloud 29.
         check((sub["groupNumber"] as! Int) == SkjaldTier.allCases.count - level + 1, "\(id) group level matches the tier rank")
     }
-    check(Dictionary(uniqueKeysWithValues: subs.map { ($0["productID"] as! String, $0["displayPrice"] as! String) }) == ["3005": "29", "3006": "59", "3008": "149"], "prices in the store file")
+    check(Dictionary(uniqueKeysWithValues: subs.map { ($0["productID"] as! String, $0["displayPrice"] as! String) }) == ["3005": "29", "3006": "59", "3007": "149"], "prices in the store file")
     check(subs.allSatisfy { sub in
         let tier = SkjaldTier.tier(forProduct: sub["productID"] as! String)!
         let shown = ((sub["localizations"] as? [[String: Any]])?.first?["displayName"]) as? String
@@ -214,7 +214,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for rel in ["/../cloud/.env.example", "/../cloud/deploy/.env.prod.example"] {
         if let text = try? String(contentsOfFile: dir + rel) {
             // The older three stay mapped so existing rows resolve; the two new ones are the plans the app sells.
-            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud29\"") && text.contains("\"3006\":\"cloud59\"") && text.contains("\"3008\":\"cloudunlimited\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud29, 3006 to cloud59 and 3008 to cloudunlimited, and keeps the older ones")
+            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud29\"") && text.contains("\"3006\":\"cloud59\"") && text.contains("\"3007\":\"cloudunlimited\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud29, 3006 to cloud59 and 3007 to cloudunlimited, and keeps the older ones")
         }
     }
 }
@@ -305,7 +305,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
 }
 
 // The top-up: a consumable pack, with its own words in all three languages
-check(PlanConfig.topupProductID == "3007" && PlanConfig.topupHours == 10, "the top-up is product 3007, a pack of 10 hours")
+check(PlanConfig.topupProductID == "3008" && PlanConfig.topupHours == 10, "the top-up is product 3008, a pack of 10 hours")
 check(SkjaldTier.tier(forProduct: PlanConfig.topupProductID) == nil, "the top-up is not a plan")
 check(PlanLogic.plan(from: [StoreEntitlement(productId: PlanConfig.topupProductID, expiresAt: nil, willRenew: false)]) == .free, "a top-up never makes a plan")
 for language in [PlanCopy.Language.en, .da, .sv] {

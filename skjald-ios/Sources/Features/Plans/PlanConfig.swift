@@ -49,7 +49,7 @@ enum PlanConfig {
     /// The top-up: a consumable In-App Purchase of a pack of extra Cloud hours (App Store Connect product id, as in
     /// `Skjald.storekit`; the service names it in `APPLE_TOPUP_PRODUCT_ID`, and the pack is `APPLE_TOPUP_HOURS` there). The
     /// price is the store's own: 60 kr, the card's price, VAT included.
-    static let topupProductID = "3007"
+    static let topupProductID = "3008"
     static let topupHours = 10
 
     static func hours(for tier: SkjaldTier) -> Int {

@@ -155,7 +155,7 @@ final class StoreKitPlansTests: XCTestCase {
 
     /// The top-up is a consumable of 60 kr (10 hours), not a subscription: it is not one of the tiers.
     func testTheTopUpIsAConsumableOf60Kr() async throws {
-        XCTAssertEqual(PlanConfig.topupProductID, "3007")
+        XCTAssertEqual(PlanConfig.topupProductID, "3008")
         XCTAssertNil(SkjaldTier.tier(forProduct: PlanConfig.topupProductID), "a top-up is not a plan")
         let products = try await Product.products(for: [PlanConfig.topupProductID])
         XCTAssertEqual(products.count, 1)
