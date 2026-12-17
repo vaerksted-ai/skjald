@@ -134,9 +134,10 @@ enum PlanCopy {
     // MARK: The paywalls (shown when a take is started, never during one)
 
     /// paywall_free_over and paywall_month_over: the dialog's title.
-    static func paywallTitle(_ reason: MeetingGate.Reason, language: Language = current) -> String {
+    static func paywallTitle(_ reason: MeetingGate.Reason, tier: SkjaldTier? = nil, language: Language = current) -> String {
         let strings = table[language]!
-        return reason == .freeUsed ? strings.freeOverTitle : strings.monthOverTitle
+        if reason == .freeUsed { return strings.freeOverTitle }
+        return tier?.isUnlimited == true ? strings.monthOverTitleUnlimited : strings.monthOverTitle
     }
 
     /// The dialog's text. The month one says when the count resets, and names the Cloud hours of the plan that is used up (`tier`;
@@ -145,6 +146,8 @@ enum PlanCopy {
         let strings = table[language]!
         guard reason == .periodUsed else { return strings.freeOverBody }
         let date = resets.map { dateLabel($0, language: language, timeZone: timeZone) } ?? ""
+        // Cloud Unlimited reads as unlimited: no hour count, no bigger plan, only when Cloud is back.
+        if tier?.isUnlimited == true { return fill(strings.monthOverBodyUnlimited, ["date": date]) }
         return fill(strings.monthOverBody, ["limit": "\(PlanConfig.hours(for: tier ?? .cloud29))", "date": date])
     }
 
@@ -198,7 +201,7 @@ enum PlanCopy {
         var leftFreeOne, leftFreeMany: String
         var leftPaidOne, leftPaidMany: String
         var freeOverTitle, freeOverBody, viewPlans: String
-        var monthOverTitle, monthOverBody, upgrade: String
+        var monthOverTitle, monthOverBody, monthOverTitleUnlimited, monthOverBodyUnlimited, upgrade: String
         var notNow, ok: String
         var cloudUsedUp: String
         var sheetTitle, point1, point2, point3: String
@@ -220,6 +223,8 @@ enum PlanCopy {
             viewPlans: "View plans",
             monthOverTitle: "You\u{2019}ve reached this month\u{2019}s limit",
             monthOverBody: "Your {limit} hours of Cloud come back {date}.",
+            monthOverTitleUnlimited: "Cloud is paused for now",
+            monthOverBodyUnlimited: "Cloud is back {date}. Until then your meetings are processed on your device.",
             upgrade: "Upgrade to {next_plan}",
             notNow: "Not now", ok: "OK",
             cloudUsedUp: "This meeting is processed on your device. Cloud is back {date}.",
@@ -262,6 +267,8 @@ enum PlanCopy {
             viewPlans: "Se abonnementer",
             monthOverTitle: "Du har n\u{E5}et m\u{E5}nedens gr\u{E6}nse",
             monthOverBody: "Dine {limit} timers Cloud er tilbage {date}.",
+            monthOverTitleUnlimited: "Cloud er sat p\u{E5} pause",
+            monthOverBodyUnlimited: "Cloud er tilbage {date}. Indtil da behandles dine m\u{F8}der p\u{E5} din enhed.",
             upgrade: "Opgrader til {next_plan}",
             notNow: "Ikke nu", ok: "OK",
             cloudUsedUp: "Dette m\u{F8}de behandles p\u{E5} din enhed. Cloud er tilg\u{E6}ngelig igen den {date}.",
@@ -304,6 +311,8 @@ enum PlanCopy {
             viewPlans: "Visa prenumerationer",
             monthOverTitle: "Du har n\u{E5}tt m\u{E5}nadens gr\u{E4}ns",
             monthOverBody: "Dina {limit} timmar Cloud \u{E4}r tillbaka {date}.",
+            monthOverTitleUnlimited: "Cloud \u{E4}r pausat just nu",
+            monthOverBodyUnlimited: "Cloud \u{E4}r tillbaka {date}. Tills dess behandlas dina m\u{F6}ten p\u{E5} din enhet.",
             upgrade: "Uppgradera till {next_plan}",
             notNow: "Inte nu", ok: "OK",
             cloudUsedUp: "M\u{F6}tet behandlas p\u{E5} din enhet. Cloud \u{E4}r tillg\u{E4}ngligt igen {date}.",

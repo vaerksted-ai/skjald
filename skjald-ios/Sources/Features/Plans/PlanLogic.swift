@@ -214,8 +214,13 @@ enum PlanLogic {
     /// still counts words against its fair-use line, and the app falls back to the device past it, but the person is shown no count.
     /// `tierName` is the name the service reports (a plan bought on the web or by another device), `storePlan` the one StoreKit holds.
     static func showsAllowance(tierName: String?, storePlan: PlanState) -> Bool {
-        if let tierName, tierName == SkjaldTier.cloudUnlimited.name { return false }
-        return !(tierName == nil && storePlan.tier?.isUnlimited == true)
+        !isUnlimited(tierName: tierName, storePlan: storePlan)
+    }
+
+    /// Whether the person holds Cloud Unlimited, by the service's name for it or, with none, by the store's plan.
+    static func isUnlimited(tierName: String?, storePlan: PlanState) -> Bool {
+        if let tierName { return tierName == SkjaldTier.cloudUnlimited.name }
+        return storePlan.tier?.isUnlimited == true
     }
 
     struct Allowance: Equatable {
