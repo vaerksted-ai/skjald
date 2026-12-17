@@ -63,7 +63,7 @@ const Env = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   // JSON {"<price lookup key>":"<tier id>"}: which tier a Stripe price buys. A price not listed is not ours (the Stripe
   // account also sells other products and sends us their events): it is ignored.
-  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_59_monthly":"cloud59"}')),
+  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_59_monthly":"cloud59","skjald_cloud_149_monthly":"cloudunlimited"}')),
   // The lookup key of the one-time Stripe price of ONE extra Cloud hour (a top-up). The price itself, tax behaviour included, lives in Stripe.
   STRIPE_TOPUP_LOOKUP_KEY: z.string().default("skjald_cloud_topup_hour"),
   // Where Stripe sends the person after paying, or backing out. The app notices by asking /v1/me.
@@ -73,7 +73,7 @@ const Env = z.object({
   APPLE_ROOT_CERTS_DIR: z.string().optional(),
   APPLE_BUNDLE_ID: z.string().default("skjald.vaerksted.ai"),
   // The App Store consumable that sells one top-up pack (10 hours, 60 kr). Must be the product id created in App Store Connect.
-  APPLE_TOPUP_PRODUCT_ID: z.string().default("3007"),
+  APPLE_TOPUP_PRODUCT_ID: z.string().default("3008"),
   // Numeric App Store app id. Apple requires it to verify PRODUCTION transactions; without it only sandbox ones verify.
   // An empty string (docker compose passes `${APPLE_APP_ID:-}` through as "") means unset, not 0.
   APPLE_APP_ID: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().optional()),

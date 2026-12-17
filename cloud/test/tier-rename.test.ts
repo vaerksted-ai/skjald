@@ -13,6 +13,7 @@ const RENAME = 201;
 const ENTRY = 205; // adds the entry tier: this test pins the tiers as they are before it
 const LIMITS = 206; // lowers the paid tiers' limits by id, so it needs the rename first: this test pins the limits before it
 const CARD_TIERS = 207; // adds Cloud 29 and Cloud 59 and re-ranks by id, so it needs the rename first: this test pins the tiers before it
+const UNLIMITED = 210; // adds Cloud Unlimited and re-ranks Pro and Enterprise by id, so it needs 207 first: this test pins the tiers before it
 
 beforeAll(async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "skjald-cloud-tiers-"));
@@ -22,7 +23,7 @@ beforeAll(async () => {
   await pg.createDatabase("t");
   pool = createPool("postgres://t:t@localhost:54395/t");
   // A database as it is before the rename: every other step is applied, the rename is not.
-  for (const m of MIGRATIONS.filter((x) => x.version !== RENAME && x.version !== ENTRY && x.version !== LIMITS && x.version !== CARD_TIERS)) await pool.query(m.sql);
+  for (const m of MIGRATIONS.filter((x) => x.version !== RENAME && x.version !== ENTRY && x.version !== LIMITS && x.version !== CARD_TIERS && x.version !== UNLIMITED)) await pool.query(m.sql);
 }, 120_000);
 
 afterAll(async () => {
