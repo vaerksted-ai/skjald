@@ -7,7 +7,7 @@ import { applyEvent, priceTiers, StripeError, verifySignature, type StripeEvent 
 // Sold in packs of 10 hours (60 kr): a 6 kr sale would lose a third of itself to Stripe's fixed fee. 10 is the step, so a bigger pack can follow.
 const TOPUP_PACK_HOURS = 10;
 const TopupBody = z.object({ hours: z.number().int().min(TOPUP_PACK_HOURS).max(40).multipleOf(TOPUP_PACK_HOURS) });
-const CheckoutBody = z.object({ tier: z.enum(["personal", "business", "cloud29", "cloud59"]) });
+const CheckoutBody = z.object({ tier: z.enum(["personal", "business", "cloud29", "cloud59", "cloudunlimited"]) });
 
 /**
  * POST /v1/webhooks/stripe (public: Stripe calls it, verified by signature). Registered before the auth middleware.
@@ -93,7 +93,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
     if (!accountId) return c.json({ error: "Sign in to subscribe" }, 403);
     if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
     const body = CheckoutBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: 'Send {"tier":"personal"|"business"|"cloud29"|"cloud59"}' }, 400);
+    if (!body.success) return c.json({ error: 'Send {"tier":"personal"|"business"|"cloud29"|"cloud59"|"cloudunlimited"}' }, 400);
     const lookupKey = Object.entries(priceTiers(cfg)).find(([, tier]) => tier === body.data.tier)?.[0];
     if (!lookupKey) return c.json({ error: "That plan is not for sale here" }, 422);
     try {

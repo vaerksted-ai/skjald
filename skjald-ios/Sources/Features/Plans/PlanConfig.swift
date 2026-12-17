@@ -14,6 +14,11 @@ enum PlanConfig {
     static let cloud29Hours = 4
     static let cloud59Hours = 9
 
+    /// Cloud Unlimited's fair-use line, in hours a month: 540 000 words at 150 words a minute (migration 210 in cloud/). It is in
+    /// the terms and enforced by the service, and shown nowhere in the app: the plan reads as unlimited. Past it processing falls
+    /// back to the device, as it does at any plan's cap (Sebastian, 17 Dec 2026; raised from 30 hours the same day).
+    static let cloudUnlimitedFairUseHours = 60
+
     /// Whether the plan sheet sells Cloud 29 and Cloud 59. On: build 1.1 sells them. On-device use stays free with no
     /// meeting limit (Sebastian, 10 Dec 2026); what the plans add is Cloud processing, webhooks and integrations.
     static let sheetSellsPlans = true
@@ -51,6 +56,7 @@ enum PlanConfig {
         switch tier {
         case .cloud29: return cloud29Hours
         case .cloud59: return cloud59Hours
+        case .cloudUnlimited: return cloudUnlimitedFairUseHours
         }
     }
 

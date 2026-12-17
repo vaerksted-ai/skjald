@@ -34,8 +34,10 @@ enum PlanCopy {
     }
 
     /// plan_row_hours: "4 hours a month", the one unit on every row.
+    /// Cloud Unlimited has no hours on its row: it says "Unlimited".
     static func hoursLine(_ tier: SkjaldTier, language: Language = current) -> String {
-        fill(table[language]!.hours, ["hours": "\(PlanConfig.hours(for: tier))"])
+        if tier.isUnlimited { return table[language]!.unlimited }
+        return fill(table[language]!.hours, ["hours": "\(PlanConfig.hours(for: tier))"])
     }
 
     /// plan_row_price: the store's own price with VAT said, "29,00 kr./month incl. VAT" in the store's form.
@@ -146,14 +148,14 @@ enum PlanCopy {
         return fill(strings.monthOverBody, ["limit": "\(PlanConfig.hours(for: tier ?? .cloud29))", "date": date])
     }
 
-    /// Whether the dialog has a button that leads to a plan: after the free meetings and after Cloud 29's month it
-    /// does. Cloud 59 is the top, so its dialog shows only the reset date and "OK".
+    /// Whether the dialog has a button that leads to a plan: after the free meetings and after Cloud 29's or Cloud 59's month it
+    /// does. Cloud Unlimited is the top, so its dialog shows only the reset date and "OK".
     static func offersUpgrade(_ reason: MeetingGate.Reason, tier: SkjaldTier?) -> Bool {
         reason == .freeUsed || (tier ?? .cloud29).next != nil
     }
 
     /// "View plans" after the free meetings, "Upgrade to Cloud 59" (the plan one step up), "OK" for
-    /// Cloud 59, which has nothing above it.
+    /// Cloud Unlimited, which has nothing above it.
     static func paywallAction(_ reason: MeetingGate.Reason, tier: SkjaldTier? = nil, language: Language = current) -> String {
         let strings = table[language]!
         if reason == .freeUsed { return strings.viewPlans }
@@ -200,7 +202,7 @@ enum PlanCopy {
         var notNow, ok: String
         var cloudUsedUp: String
         var sheetTitle, point1, point2, point3: String
-        var hours, priceLine, notForSale, cancel: String
+        var hours, unlimited, priceLine, notForSale, cancel: String
         var disclosure: [String]
         var subscribe, tryAgain, subscribesLine, signsInLine: String
         var restore, terms, privacy, close: String
@@ -225,7 +227,7 @@ enum PlanCopy {
             point1: "Write-ups in about a minute, on any phone",
             point2: "Audio is deleted after transcription, and results expire in {hours} hours",
             point3: "Recording and write-ups on your phone need no plan and have no limit",
-            hours: "{hours} hours a month", priceLine: "{price} a month, incl. VAT",
+            hours: "{hours} hours a month", unlimited: "Unlimited hours", priceLine: "{price} a month, incl. VAT",
             notForSale: "This plan is not for sale yet.",
             cancel: "Cancel any time in [your subscription settings]({url}).",
             disclosure: [
@@ -267,7 +269,7 @@ enum PlanCopy {
             point1: "Referater p\u{E5} cirka et minut, p\u{E5} enhver telefon",
             point2: "Lyden slettes efter transskription, og resultater udl\u{F8}ber efter {hours} timer",
             point3: "Optagelse og referater p\u{E5} din telefon kr\u{E6}ver intet abonnement og har ingen gr\u{E6}nse",
-            hours: "{hours} timer om m\u{E5}neden", priceLine: "{price} om m\u{E5}neden, inkl. moms",
+            hours: "{hours} timer om m\u{E5}neden", unlimited: "Ubegr\u{E6}nsede timer", priceLine: "{price} om m\u{E5}neden, inkl. moms",
             notForSale: "Dette abonnement kan ikke k\u{F8}bes endnu.",
             cancel: "Opsig n\u{E5}r som helst i [dine abonnementsindstillinger]({url}).",
             disclosure: [
@@ -309,7 +311,7 @@ enum PlanCopy {
             point1: "Sammanfattningar p\u{E5} ungef\u{E4}r en minut, p\u{E5} vilken telefon som helst",
             point2: "Ljudet raderas efter transkription, och resultat g\u{E5}r ut efter {hours} timmar",
             point3: "Inspelning och sammanfattningar p\u{E5} din telefon kr\u{E4}ver ingen prenumeration och har ingen gr\u{E4}ns",
-            hours: "{hours} timmar i m\u{E5}naden", priceLine: "{price} i m\u{E5}naden, inkl. moms",
+            hours: "{hours} timmar i m\u{E5}naden", unlimited: "Obegr\u{E4}nsat antal timmar", priceLine: "{price} i m\u{E5}naden, inkl. moms",
             notForSale: "Den h\u{E4}r prenumerationen kan inte k\u{F6}pas \u{E4}nnu.",
             cancel: "Avsluta n\u{E4}r som helst i [dina prenumerationsinst\u{E4}llningar]({url}).",
             disclosure: [
