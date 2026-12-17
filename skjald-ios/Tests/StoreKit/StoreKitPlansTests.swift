@@ -33,9 +33,10 @@ final class StoreKitPlansTests: XCTestCase {
 
     func testEveryTierIsOnSaleWithAPrice() async {
         let offers = await StoreKitService.offers()
-        XCTAssertEqual(Set(offers.keys), [.cloud29, .cloud59])
+        XCTAssertEqual(Set(offers.keys), [.cloud29, .cloud59, .cloudUnlimited])
         XCTAssertTrue(offers[.cloud29]?.displayPrice.contains("29") == true, "Cloud 29: \(String(describing: offers[.cloud29]))")
         XCTAssertTrue(offers[.cloud59]?.displayPrice.contains("59") == true, "Cloud 59: \(String(describing: offers[.cloud59]))")
+        XCTAssertTrue(offers[.cloudUnlimited]?.displayPrice.contains("149") == true, "Cloud Unlimited: \(String(describing: offers[.cloudUnlimited]))")
     }
 
     func testNothingBoughtIsFree() async {
@@ -154,7 +155,7 @@ final class StoreKitPlansTests: XCTestCase {
 
     /// The top-up is a consumable of 60 kr (10 hours), not a subscription: it is not one of the tiers.
     func testTheTopUpIsAConsumableOf60Kr() async throws {
-        XCTAssertEqual(PlanConfig.topupProductID, "3007")
+        XCTAssertEqual(PlanConfig.topupProductID, "3008")
         XCTAssertNil(SkjaldTier.tier(forProduct: PlanConfig.topupProductID), "a top-up is not a plan")
         let products = try await Product.products(for: [PlanConfig.topupProductID])
         XCTAssertEqual(products.count, 1)

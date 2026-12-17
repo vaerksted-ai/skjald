@@ -430,10 +430,14 @@ private struct CloudWaitingView: View {
     let reason: CloudWaitReason
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var controller = CloudWaitingController.shared
+    @ObservedObject private var plans = PlanModel.shared
     @State private var problem: String?
+    /// The plan name the service reports, for a plan bought on the web or by another device.
+    @State private var tierName: String?
 
     var body: some View {
-        let page = CloudWaitCopy.page(reason, device: RecordingDevice.now)
+        let unlimited = PlanLogic.isUnlimited(tierName: tierName, storePlan: plans.plan)
+        let page = CloudWaitCopy.page(reason, device: RecordingDevice.now, unlimited: unlimited)
         ProcessingPage(eyebrow: page.eyebrow, title: page.title, message: page.message, problem: problem) {
             VStack(alignment: .leading, spacing: 10) {
                 if let label = page.planButton {
@@ -462,6 +466,10 @@ private struct CloudWaitingView: View {
                 }
                 .accessibilityLabel("Back to Home")
             }
+        }
+        .task {
+            guard let core = try? await RecordingCore.shared.core() else { return }
+            tierName = await core.cloudStatus().tierName
         }
     }
 }
