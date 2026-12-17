@@ -20,7 +20,7 @@ private struct MeetingGateDialog: ViewModifier {
     func body(content: Content) -> some View {
         let reason = block?.reason ?? .freeUsed
         content.alert(
-            PlanCopy.paywallTitle(reason, tier: block?.tier),
+            PlanCopy.paywallTitle(reason),
             isPresented: Binding(get: { block != nil }, set: { shown in if !shown { onDismiss() } }),
             actions: {
                 if PlanCopy.offersUpgrade(reason, tier: block?.tier) {

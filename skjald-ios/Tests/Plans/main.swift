@@ -17,11 +17,9 @@ let other = StoreEntitlement(productId: "something.else", expiresAt: "2027-01-01
 check(PlanLogic.plan(from: []) == .free, "nothing is free")
 check(PlanLogic.plan(from: [other]) == .free, "another product is not ours")
 check(SkjaldTier.cloud29.productID == "3005" && SkjaldTier.cloud59.productID == "3006", "product ids as in App Store Connect")
-check(SkjaldTier.cloudUnlimited.productID == "3007" && SkjaldTier.tier(forProduct: "3007") == .cloudUnlimited, "Cloud Unlimited is product 3007")
-check(SkjaldTier.cloud29.next == .cloud59 && SkjaldTier.cloud59.next == .cloudUnlimited && SkjaldTier.cloudUnlimited.next == nil, "the sheet offers the plan one step up, and Cloud Unlimited has none")
-check(SkjaldTier.cloud29.rank < SkjaldTier.cloud59.rank && SkjaldTier.cloud59.rank < SkjaldTier.cloudUnlimited.rank, "Cloud Unlimited ranks above Cloud 59, which ranks above Cloud 29")
-check(SkjaldTier.allCases == [.cloud29, .cloud59, .cloudUnlimited], "the sheet lists the rows from the least to the most")
-check(SkjaldTier.cloudUnlimited.isUnlimited && !SkjaldTier.cloud59.isUnlimited && SkjaldTier.cloudUnlimited.name == "Cloud Unlimited", "only Cloud Unlimited reads as unlimited")
+check(SkjaldTier.cloud29.next == .cloud59 && SkjaldTier.cloud59.next == nil, "the sheet offers the plan one step up, and Cloud 59 has none")
+check(SkjaldTier.cloud29.rank < SkjaldTier.cloud59.rank, "Cloud 59 ranks above Cloud 29")
+check(SkjaldTier.allCases == [.cloud29, .cloud59], "the sheet lists the rows from the least to the most")
 check(SkjaldTier.tier(forProduct: "3006") == .cloud59 && SkjaldTier.tier(forProduct: "nope") == nil, "product id to tier")
 check(SkjaldTier.tier(forProduct: "3002") == nil && SkjaldTier.tier(forProduct: "3003") == nil && SkjaldTier.tier(forProduct: "3004") == nil, "the old three products are not sold any more")
 check(SkjaldTier.cloud29.name == "Cloud 29" && SkjaldTier.cloud59.name == "Cloud 59", "names as in App Store Connect")
@@ -32,12 +30,6 @@ check(!PlanState.free.isPaid && PlanState.free.name == "Free" && PlanState.free.
 check(PlanLogic.plan(from: [business], timeZone: utc).kind == .cloud59, "Cloud 59 is its own plan")
 check(PlanLogic.plan(from: [cloud, business], timeZone: utc).kind == .cloud59, "holding both, the higher tier is the plan")
 check(PlanLogic.plan(from: [cloud, business], timeZone: utc).renewsOn == "2026-12-01", "and its renewal day is the one shown")
-let unlimitedEntitlement = StoreEntitlement(productId: SkjaldTier.cloudUnlimited.productID, expiresAt: "2026-12-20T10:00:00Z", willRenew: true, signedTransaction: "jws-unlimited")
-check(PlanLogic.plan(from: [unlimitedEntitlement], timeZone: utc).kind == .cloudUnlimited && PlanLogic.plan(from: [unlimitedEntitlement], timeZone: utc).name == "Cloud Unlimited", "Cloud Unlimited is its own plan")
-check(PlanLogic.plan(from: [cloud, business, unlimitedEntitlement], timeZone: utc).kind == .cloudUnlimited, "holding all three, Cloud Unlimited is the plan")
-// No hour count and no meter for Cloud Unlimited, whoever reports the plan; the other plans keep both
-check(!PlanLogic.showsAllowance(tierName: "Cloud Unlimited", storePlan: .free) && !PlanLogic.showsAllowance(tierName: nil, storePlan: PlanLogic.plan(from: [unlimitedEntitlement], timeZone: utc)), "Cloud Unlimited shows no allowance, by the service's name or by the store's plan")
-check(PlanLogic.showsAllowance(tierName: "Cloud 59", storePlan: .free) && PlanLogic.showsAllowance(tierName: nil, storePlan: PlanLogic.plan(from: [cloud], timeZone: utc)) && PlanLogic.showsAllowance(tierName: nil, storePlan: .free), "the other plans show the hours left")
 check(PlanLogic.entitlement(for: PlanLogic.plan(from: [cloud, business]), in: [cloud, business])?.signedTransaction == "jws-business", "the entitlement behind the plan is the one to register")
 check(PlanLogic.entitlement(for: .free, in: [cloud]) == nil, "Free has none to register")
 var cancelled = cloud; cancelled.willRenew = false
@@ -73,9 +65,6 @@ check(!PlanLogic.isEntitlementConflict(nil), "nil")
 // The Cloud sheet: hours come from one config, prices from the store, words from PlanCopy in three languages
 check(PlanCopy.hoursLine(.cloud29, language: .en) == "4 hours a month" && PlanCopy.hoursLine(.cloud59, language: .en) == "9 hours a month", "hours a month, en")
 check(PlanCopy.hoursLine(.cloud29, language: .da) == "4 timer om m\u{E5}neden" && PlanCopy.hoursLine(.cloud59, language: .sv) == "9 timmar i m\u{E5}naden", "hours a month, da and sv")
-check(PlanCopy.hoursLine(.cloudUnlimited, language: .en) == "Unlimited hours" && PlanCopy.hoursLine(.cloudUnlimited, language: .da) == "Ubegr\u{E6}nsede timer" && PlanCopy.hoursLine(.cloudUnlimited, language: .sv) == "Obegr\u{E4}nsat antal timmar", "Cloud Unlimited names no hours, en da sv")
-check(PlanCopy.rowSpoken(.cloudUnlimited, price: "149,00 kr.", language: .en) == "Cloud Unlimited, 149,00 kr. a month, incl. VAT, Unlimited hours", "the Cloud Unlimited row read aloud has no hours")
-check(PlanConfig.cloudUnlimitedFairUseHours == 60 && PlanConfig.cloudUnlimitedFairUseHours * 60 * PlanConfig.wordsPerAudioMinute == 540_000, "the fair-use line is exactly the 540 000 words the service grants")
 check(PlanCopy.priceLine("29,00 kr.", language: .en) == "29,00 kr. a month, incl. VAT" && PlanCopy.priceLine("29,00 kr.", language: .da) == "29,00 kr. om m\u{E5}neden, inkl. moms" && PlanCopy.priceLine("29,00 kr.", language: .sv) == "29,00 kr. i m\u{E5}naden, inkl. moms", "the store's price with VAT said")
 check(PlanCopy.rowSpoken(.cloud29, price: "29,00 kr.", language: .en) == "Cloud 29, 29,00 kr. a month, incl. VAT, 4 hours a month", "row read aloud")
 check(PlanCopy.rowSpoken(.cloud59, price: nil, language: .en).contains("not for sale yet"), "no price says so")
@@ -180,7 +169,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     let config = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
     check((config["products"] as? [Any])?.isEmpty ?? true, "no one-time products")
     let groups = config["subscriptionGroups"] as! [[String: Any]]
-    check(groups.count == 1, "one subscription group, so the Cloud plans replace each other")
+    check(groups.count == 1, "one subscription group, so Cloud 29 and Cloud 59 replace each other")
     let subs = groups.flatMap { $0["subscriptions"] as! [[String: Any]] }
     check(Set(subs.map { $0["productID"] as! String }) == Set(SkjaldTier.allCases.map(\.productID)), "the store file sells exactly the tiers' product ids")
     for sub in subs {
@@ -191,15 +180,15 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
         check(sub["familyShareable"] as? Bool == false, "\(id) is not family shareable")
         check(sub["type"] as? String == "RecurringSubscription", "\(id) is auto-renewing")
         let level = SkjaldTier.tier(forProduct: id)!.rank
-        // groupNumber: 1 is the highest level in App Store Connect; Cloud Unlimited outranks Cloud 59, which outranks Cloud 29.
+        // groupNumber: 1 is the highest level in App Store Connect; Cloud 59 must outrank Cloud 29.
         check((sub["groupNumber"] as! Int) == SkjaldTier.allCases.count - level + 1, "\(id) group level matches the tier rank")
     }
-    check(Dictionary(uniqueKeysWithValues: subs.map { ($0["productID"] as! String, $0["displayPrice"] as! String) }) == ["3005": "29", "3006": "59", "3007": "149"], "prices in the store file")
+    check(Dictionary(uniqueKeysWithValues: subs.map { ($0["productID"] as! String, $0["displayPrice"] as! String) }) == ["3005": "29", "3006": "59"], "prices in the store file")
     check(subs.allSatisfy { sub in
         let tier = SkjaldTier.tier(forProduct: sub["productID"] as! String)!
         let shown = ((sub["localizations"] as? [[String: Any]])?.first?["displayName"]) as? String
         return sub["referenceName"] as? String == tier.name && shown == tier.name
-    }, "the store file names each product as the app does (Cloud 29, Cloud 59, Cloud Unlimited)")
+    }, "the store file names each product as the app does (Cloud 29, Cloud 59)")
     // No trial anywhere in the purchase code.
     let plansDir = dir + "/Sources/Features/Plans"
     for file in try! FileManager.default.contentsOfDirectory(atPath: plansDir) where file.hasSuffix(".swift") {
@@ -214,7 +203,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for rel in ["/../cloud/.env.example", "/../cloud/deploy/.env.prod.example"] {
         if let text = try? String(contentsOfFile: dir + rel) {
             // The older three stay mapped so existing rows resolve; the two new ones are the plans the app sells.
-            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud29\"") && text.contains("\"3006\":\"cloud59\"") && text.contains("\"3007\":\"cloudunlimited\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud29, 3006 to cloud59 and 3007 to cloudunlimited, and keeps the older ones")
+            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud29\"") && text.contains("\"3006\":\"cloud59\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud29 and 3006 to cloud59, and keeps the older ones")
         }
     }
 }
@@ -272,17 +261,9 @@ check(PlanCopy.paywallBody(.periodUsed, resets: dec14, language: .en, timeZone: 
 check(PlanCopy.paywallBody(.periodUsed, resets: dec14, language: .da, timeZone: utc) == "Dine 4 timers Cloud er tilbage 14. dec.", "paywall_month_over body da")
 check(PlanCopy.paywallBody(.periodUsed, resets: dec14, language: .sv, timeZone: utc) == "Dina 4 timmar Cloud \u{E4}r tillbaka 14 dec.", "paywall_month_over body sv")
 check(PlanCopy.paywallAction(.periodUsed, tier: .cloud29, language: .en) == "Upgrade to Cloud 59" && PlanCopy.paywallAction(.periodUsed, tier: .cloud29, language: .da) == "Opgrader til Cloud 59" && PlanCopy.paywallAction(.periodUsed, tier: .cloud29, language: .sv) == "Uppgradera till Cloud 59", "paywall_month_over buttons: Cloud 29 offers Cloud 59")
-check(PlanCopy.paywallAction(.periodUsed, tier: .cloud59, language: .en) == "Upgrade to Cloud Unlimited" && PlanCopy.paywallAction(.periodUsed, tier: .cloud59, language: .da) == "Opgrader til Cloud Unlimited" && PlanCopy.paywallAction(.periodUsed, tier: .cloud59, language: .sv) == "Uppgradera till Cloud Unlimited", "Cloud 59 offers Cloud Unlimited")
-check(PlanCopy.paywallAction(.periodUsed, tier: .cloudUnlimited, language: .en) == "OK" && PlanCopy.paywallAction(.periodUsed, tier: .cloudUnlimited, language: .da) == "OK" && PlanCopy.paywallAction(.periodUsed, tier: .cloudUnlimited, language: .sv) == "OK", "Cloud Unlimited has no plan above it: only OK")
-check(PlanCopy.offersUpgrade(.freeUsed, tier: nil) && PlanCopy.offersUpgrade(.periodUsed, tier: .cloud29) && PlanCopy.offersUpgrade(.periodUsed, tier: .cloud59) && !PlanCopy.offersUpgrade(.periodUsed, tier: .cloudUnlimited), "the dialog offers an upgrade for everyone but Cloud Unlimited")
+check(PlanCopy.paywallAction(.periodUsed, tier: .cloud59, language: .en) == "OK" && PlanCopy.paywallAction(.periodUsed, tier: .cloud59, language: .da) == "OK" && PlanCopy.paywallAction(.periodUsed, tier: .cloud59, language: .sv) == "OK", "Cloud 59 has no plan above it: only OK")
+check(PlanCopy.offersUpgrade(.freeUsed, tier: nil) && PlanCopy.offersUpgrade(.periodUsed, tier: .cloud29) && !PlanCopy.offersUpgrade(.periodUsed, tier: .cloud59), "the dialog offers an upgrade for everyone but Cloud 59")
 check(PlanCopy.paywallBody(.periodUsed, resets: dec14, tier: .cloud59, language: .en, timeZone: utc) == "Your 9 hours of Cloud come back 14 Dec." && PlanCopy.paywallBody(.periodUsed, resets: dec14, tier: .cloud59, language: .da, timeZone: utc) == "Dine 9 timers Cloud er tilbage 14. dec.", "the body names the hours of the plan that is used up")
-for l in PlanCopy.Language.allCases {
-    let t = PlanCopy.paywallTitle(.periodUsed, tier: .cloudUnlimited, language: l) + " " + PlanCopy.paywallBody(.periodUsed, resets: dec14, tier: .cloudUnlimited, language: l, timeZone: utc)
-    check(!t.contains("{") && !t.contains("60") && !t.lowercased().contains("limit") && !t.lowercased().contains("hour") && !t.lowercased().contains("timer") && !t.lowercased().contains("timmar"), "\(l): Cloud Unlimited's month-over text names no hours and no limit")
-}
-check(PlanCopy.paywallBody(.periodUsed, resets: dec14, tier: .cloudUnlimited, language: .en, timeZone: utc) == "Cloud is back 14 Dec. Until then your meetings are processed on your device.", "Cloud Unlimited month-over body en")
-check(PlanCopy.paywallTitle(.periodUsed, tier: .cloud59, language: .en) == "You\u{2019}ve reached this month\u{2019}s limit", "the other plans keep the limit title")
-check(PlanLogic.isUnlimited(tierName: "Cloud Unlimited", storePlan: .free) && PlanLogic.isUnlimited(tierName: nil, storePlan: PlanLogic.plan(from: [unlimitedEntitlement], timeZone: utc)) && !PlanLogic.isUnlimited(tierName: "Cloud 59", storePlan: .free) && !PlanLogic.isUnlimited(tierName: nil, storePlan: .free), "isUnlimited by the service's name, else by the store's plan")
 check(PlanCopy.cloudUsedUp(resets: dec14, language: .en, timeZone: utc) == "This meeting is processed on your device. Cloud is back 14 Dec." && PlanCopy.cloudUsedUp(resets: dec14, language: .da, timeZone: utc) == "Dette m\u{F8}de behandles p\u{E5} din enhed. Cloud er tilg\u{E6}ngelig igen den 14. dec." && PlanCopy.cloudUsedUp(resets: dec14, language: .sv, timeZone: utc) == "M\u{F6}tet behandlas p\u{E5} din enhet. Cloud \u{E4}r tillg\u{E4}ngligt igen 14 dec.", "cloud_used_up")
 // Every string is filled in: no {placeholder} is left over, in any language, and no exclamation mark
 for l in PlanCopy.Language.allCases {
@@ -305,14 +286,14 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for file in try! FileManager.default.contentsOfDirectory(atPath: plansDir) where file.hasSuffix(".swift") && file != "PlanConfig.swift" {
         let code = try! String(contentsOfFile: plansDir + "/" + file)
         let live = code.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
-        for needle in ["cloud29Hours = ", "cloud59Hours = ", "cloudUnlimitedFairUseHours = ", "subscriptionsURL = \"https"] {
+        for needle in ["cloud29Hours = ", "cloud59Hours = ", "subscriptionsURL = \"https"] {
             check(!live.contains(needle), "\(file) must not define \(needle): the numbers live in PlanConfig")
         }
     }
 }
 
 // The top-up: a consumable pack, with its own words in all three languages
-check(PlanConfig.topupProductID == "3008" && PlanConfig.topupHours == 10, "the top-up is product 3008, a pack of 10 hours")
+check(PlanConfig.topupProductID == "3007" && PlanConfig.topupHours == 10, "the top-up is product 3007, a pack of 10 hours")
 check(SkjaldTier.tier(forProduct: PlanConfig.topupProductID) == nil, "the top-up is not a plan")
 check(PlanLogic.plan(from: [StoreEntitlement(productId: PlanConfig.topupProductID, expiresAt: nil, willRenew: false)]) == .free, "a top-up never makes a plan")
 for language in [PlanCopy.Language.en, .da, .sv] {

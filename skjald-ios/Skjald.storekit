@@ -23,7 +23,7 @@
           "locale": "sv_SE"
         }
       ],
-      "productID": "3008",
+      "productID": "3007",
       "referenceName": "Cloud 10 hours",
       "type": "Consumable"
     }
@@ -42,41 +42,9 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "149",
-          "familyShareable": false,
-          "groupNumber": 1,
-          "internalID": "6820000008",
-          "introductoryOffer": null,
-          "localizations": [
-            {
-              "description": "Skjald Cloud processing, unlimited",
-              "displayName": "Cloud Unlimited",
-              "locale": "en_US"
-            },
-            {
-              "description": "Skjald Cloud-behandling, ubegrænset",
-              "displayName": "Cloud Unlimited",
-              "locale": "da_DK"
-            },
-            {
-              "description": "Skjald Cloud-bearbetning, obegränsat",
-              "displayName": "Cloud Unlimited",
-              "locale": "sv_SE"
-            }
-          ],
-          "productID": "3007",
-          "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Cloud Unlimited",
-          "subscriptionGroupID": "22428239",
-          "type": "RecurringSubscription",
-          "winbackOffers": []
-        },
-        {
-          "adHocOffers": [],
-          "codeOffers": [],
           "displayPrice": "59",
           "familyShareable": false,
-          "groupNumber": 2,
+          "groupNumber": 1,
           "internalID": "6820000006",
           "introductoryOffer": null,
           "localizations": [
@@ -108,7 +76,7 @@
           "codeOffers": [],
           "displayPrice": "29",
           "familyShareable": false,
-          "groupNumber": 3,
+          "groupNumber": 2,
           "internalID": "6820000005",
           "introductoryOffer": null,
           "localizations": [

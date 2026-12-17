@@ -113,8 +113,7 @@ struct CloudPage: View {
         VStack(alignment: .leading, spacing: 8) {
             label("Plan")
             if let status, status.signedIn {
-                if PlanLogic.showsAllowance(tierName: status.tierName, storePlan: plans.plan),
-                   let allowance = PlanLogic.allowance(usedWords: status.usageWords, limitWords: status.usageLimitWords) {
+                if let allowance = PlanLogic.allowance(usedWords: status.usageWords, limitWords: status.usageLimitWords) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(planName(status)).font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.foreground)
                         Spacer(minLength: 8)
