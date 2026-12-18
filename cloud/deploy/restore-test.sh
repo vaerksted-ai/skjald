@@ -1,7 +1,8 @@
 #!/bin/sh
-# Prove a backup is readable and complete: restore a dump into a scratch database in the skjald-db container,
-# count the tables that matter, confirm the jobs table came back empty (no transcripts), then drop the scratch
-# database. Runs the newest dump unless a file is given.
+# Prove a backup is readable and complete: restore a dump into a scratch database in the skjald-db container, compare
+# the tables that matter with the live database, confirm the jobs table came back empty (no transcripts), then drop
+# the scratch database. A quiet database passes: only a table that has rows live and none in the dump fails.
+# Runs the newest dump unless a file is given.
 #   /opt/skjald/restore-test.sh                        # newest dump from BACKUP_DIR
 #   /opt/skjald/restore-test.sh /path/to/skjald-x.dump.age
 # Needs: the age private key (AGE_KEY_FILE, default /etc/skjald/backup-age.key). Keep that key off the Cloud host
@@ -15,10 +16,15 @@ FILE="${1:-$(ls -1t "$BACKUP_DIR"/skjald-*.dump.age 2>/dev/null | head -n 1)}"
 [ -r "$FILE" ] || { echo "cannot read $FILE" >&2; exit 1; }
 [ -r "$AGE_KEY_FILE" ] || { echo "no age private key at $AGE_KEY_FILE" >&2; exit 1; }
 command -v age >/dev/null 2>&1 || { echo "age is not installed" >&2; exit 1; }
-CID="$(docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}' | head -n 1)"
-[ -n "$CID" ] || { echo "no running skjald-db container" >&2; exit 1; }
+# Coolify names containers <service>-<uuid>-<deployId>. The host also runs a preview stack with its own skjald-db,
+# so pick the database by the Coolify app name as well as the service label, and never guess between two matches.
+APP_NAME="${SKJALD_APP_NAME:-skjald-cloud-staging}"
+CID="$(docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}|{{.Label "coolify.resourceName"}}' | awk -F'|' -v want="$APP_NAME" '$2 == want { print $1 }')"
+[ -n "$CID" ] || { echo "no running skjald-db container for $APP_NAME (set SKJALD_APP_NAME)" >&2; exit 1; }
+[ "$(printf '%s\n' "$CID" | wc -l)" -eq 1 ] || { echo "more than one skjald-db container for $APP_NAME; refusing to pick one" >&2; exit 1; }
 
 psql_scratch() { docker exec -i "$CID" sh -c "psql -U \"\$POSTGRES_USER\" -d $SCRATCH -tAc '$1'"; }
+psql_live() { docker exec -i "$CID" sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tAc '$1'"; }
 drop_scratch() { docker exec -i "$CID" sh -c "dropdb -U \"\$POSTGRES_USER\" --if-exists $SCRATCH" >/dev/null 2>&1 || true; }
 trap drop_scratch EXIT
 
@@ -29,12 +35,19 @@ age -d -i "$AGE_KEY_FILE" "$FILE" | docker exec -i "$CID" sh -c "pg_restore -U \
 
 FAIL=0
 for t in installs entitlements usage daily_cost; do
-  n="$(psql_scratch "SELECT count(*) FROM $t")"
-  echo "$t: $n rows"
-  [ "$n" -gt 0 ] || { echo "STOP: $t is empty in the dump" >&2; FAIL=1; }
+  if ! got="$(psql_scratch "SELECT count(*) FROM $t")"; then
+    echo "STOP: cannot count $t in the restored copy" >&2; FAIL=1; continue
+  fi
+  if ! live="$(psql_live "SELECT count(*) FROM $t")"; then
+    echo "STOP: cannot count $t in the live database" >&2; FAIL=1; continue
+  fi
+  echo "$t: $got restored, $live live"
+  if [ "$got" -eq 0 ] && [ "$live" -gt 0 ]; then
+    echo "STOP: $t has $live rows live but none in the dump" >&2; FAIL=1
+  fi
 done
 jobs_rows="$(psql_scratch 'SELECT count(*) FROM jobs')"
 echo "jobs: $jobs_rows rows (must be 0)"
 [ "$jobs_rows" -eq 0 ] || { echo "STOP: the dump contains job rows, it was written before the exclusion" >&2; FAIL=1; }
 [ "$FAIL" -eq 0 ] || exit 1
-echo "ok: $FILE restores and holds the tables that matter"
+echo "ok: $FILE restores and matches the rows that must survive"
