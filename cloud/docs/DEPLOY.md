@@ -346,14 +346,15 @@ The script fails rather than writing anything it cannot encrypt or copy: no age,
 running **skjald-db** each stop it before a dump is taken. The plain dump is deleted the moment the encrypted file
 exists, so the only things on disk are encrypted, and the copy that survives the host is off it.
 
-The restore test restores into a scratch database, prints the row count of **installs**, **entitlements**, **usage** and
-**daily_cost**, and stops if any is empty or if **jobs** came back with rows (a dump from before the exclusion).
+The restore test restores into a scratch database and compares **installs**, **entitlements**, **usage** and
+**daily_cost** with the live database: a table that has rows live but comes back empty stops it, and a quiet
+database passes. It stops if **jobs** came back with rows (a dump from before the exclusion).
 
 Real restore after losing the database: stop **skjald-api** in Coolify, decrypt the newest dump with the private key,
 then restore over an empty database (**drop and recreate** the app database, or **pg_restore --clean --if-exists**),
 and start **skjald-api**.
 
-`<skjald-db container>`: `docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}'` (Coolify's names change every deploy).
+`<skjald-db container>`: both scripts find it by the compose service label and the Coolify app name (**SKJALD_APP_NAME**, default **skjald-cloud-staging**), because the host also runs a preview stack with its own **skjald-db**; Coolify's container names change every deploy.
 Docker volume snapshots of `pgdata` are a second, coarser option; `pg_dump` is the one a major-version upgrade can use.
 
 ## Rollback
