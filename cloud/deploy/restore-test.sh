@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prove a backup is readable and complete: restore a dump into a scratch database in the skjald-db container,
-# count the tables that matter, confirm the jobs table came back empty (no transcripts), then drop the scratch
-# database. Runs the newest dump unless a file is given.
+# count the tables that matter, confirm the jobs and sync tables came back empty (no meeting content or keys),
+# then drop the scratch database. Runs the newest dump unless a file is given.
 #   /opt/skjald/restore-test.sh                        # newest dump from BACKUP_DIR
 #   /opt/skjald/restore-test.sh /path/to/skjald-x.dump.age
 # Needs: the age private key (AGE_KEY_FILE, default /etc/skjald/backup-age.key). Keep that key off the Cloud host
@@ -36,5 +36,15 @@ done
 jobs_rows="$(psql_scratch 'SELECT count(*) FROM jobs')"
 echo "jobs: $jobs_rows rows (must be 0)"
 [ "$jobs_rows" -eq 0 ] || { echo "STOP: the dump contains job rows, it was written before the exclusion" >&2; FAIL=1; }
+# The sync tables hold synced meeting content and its keys; a dump must carry their schema and no rows.
+# A dump taken before the sync tables existed has no such table, which is not a failure.
+for t in sync_objects sync_state; do
+  n="$(psql_scratch "SELECT count(*) FROM $t" 2>/dev/null || echo absent)"
+  case "$n" in
+    absent) echo "$t: no such table in this dump (written before the sync tables existed)" ;;
+    0) echo "$t: 0 rows (must be 0)" ;;
+    *) echo "STOP: the dump contains $t rows, it was written before the exclusion" >&2; FAIL=1 ;;
+  esac
+done
 [ "$FAIL" -eq 0 ] || exit 1
 echo "ok: $FILE restores and holds the tables that matter"

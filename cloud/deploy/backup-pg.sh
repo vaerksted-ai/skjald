@@ -5,8 +5,9 @@
 # public key in AGE_RECIPIENT_FILE (default /etc/skjald/backup-age.pub), then copied to RCLONE_REMOTE by rclone.
 # Off-host copies older than OFFHOST_KEEP days (default 14) are deleted. Restore: cloud/docs/DEPLOY.md.
 #
-# The dump leaves out the jobs table's rows (--exclude-table-data=jobs), so no transcript, outcome or request ever
-# reaches disk. What remains is still data about people (installs, entitlements, usage), so no plain dump survives
+# The dump leaves out the rows that hold meeting content: jobs (--exclude-table-data=jobs, so no transcript, outcome
+# or request) and the sync tables (--exclude-table-data=sync_objects for the ciphertext, --exclude-table-data=sync_state
+# for the wrapped data keys). Data about people (installs, entitlements, usage) stays, so no plain dump survives
 # this script: it is removed as soon as the encrypted file is written and it is never the thing that is kept.
 #
 # Needs on the host: age, rclone, /etc/skjald/backup-age.pub, and an rclone remote that points at EU storage.
@@ -38,7 +39,7 @@ OUT="$BACKUP_DIR/skjald-$STAMP.dump.age"
 trap 'rm -f "$PLAIN"' EXIT
 # -Fc: custom format, restorable with pg_restore (selective, parallel, version-tolerant). The credentials
 # are the container's own, so nothing secret is on this command line.
-docker exec "$CID" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --exclude-table-data=jobs' > "$PLAIN"
+docker exec "$CID" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --exclude-table-data=jobs --exclude-table-data=sync_objects --exclude-table-data=sync_state' > "$PLAIN"
 # A dump that is suspiciously small is a failed dump.
 [ "$(wc -c < "$PLAIN")" -gt 2000 ] || { echo "dump is under 2 kB, treating as failed: $PLAIN" >&2; exit 1; }
 age -r "$RECIPIENT" -o "$OUT.partial" "$PLAIN"
