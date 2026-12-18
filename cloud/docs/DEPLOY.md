@@ -23,7 +23,7 @@ with `FOR UPDATE SKIP LOCKED`. (A restart requeues every job in `transcribing`, 
 run one instance until that is changed.)
 
 Files: `cloud/Dockerfile`, `cloud/docker-compose.prod.yml`, `cloud/deploy/` (`.env.prod.example`, `backup-pg.sh`,
-`observability/`), `.github/workflows/cloud-ci.yml` and `cloud-deploy.yml`.
+`restore-test.sh`, `observability/`), `.github/workflows/cloud-ci.yml` and `cloud-deploy.yml`.
 
 ## Speaker diarization (sizing)
 
@@ -323,19 +323,35 @@ passes `--exclude-table-data=jobs`, so a dump never contains `transcript`, `outc
 24 h anyway and the app is told to delete them after pickup; losing the rows costs the people with a job in flight one
 re-upload, and the table's schema stays in the dump. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
 
+Setup, once, on the host:
+
+- **age and rclone**, both installed as single binaries.
+- **/etc/skjald/backup-age.pub** holds an age public key. Make the pair with **age-keygen** and keep the private key
+  off this host (a password manager, not the box): a key that lives beside the dump decrypts it for anyone who
+  reaches the host, which is exactly what an off-host copy exists to survive.
+- **/etc/skjald/rclone.conf** describes an S3-compatible remote to the EU bucket (Cloudflare R2, jurisdiction EU) and
+  the cron line names it in **RCLONE_REMOTE**. A write-only key is enough for the nightly run; the restore test reads,
+  so it runs from a machine holding a read key, or the key is widened for the few minutes the test takes.
+- A lifecycle rule on the bucket deletes objects after 14 days, as a second guard beside the script's own.
+
 ```bash
-# nightly, on the host (cron); keeps 14 days; no job content; then copy the directory off the host
-0 3 * * *  /opt/skjald/backup-pg.sh >> /var/log/skjald-backup.log 2>&1
+# nightly, on the host (cron): dump without job content, encrypt with age, copy off the host, keep 14 days both places
+0 3 * * *  RCLONE_REMOTE=skjald-r2:skjald-backups /opt/skjald/backup-pg.sh >> /var/log/skjald-backup.log 2>&1
 
-# restore into a scratch database first, to prove the dump is readable
-docker exec -i <skjald-db container> sh -c 'createdb -U "$POSTGRES_USER" scratch'
-docker exec -i <skjald-db container> sh -c 'pg_restore -U "$POSTGRES_USER" -d scratch --no-owner' < /var/backups/skjald/skjald-<stamp>.dump
-docker exec -i <skjald-db container> sh -c 'psql -U "$POSTGRES_USER" -d scratch -c "SELECT count(*) FROM installs"'
-docker exec -i <skjald-db container> sh -c 'dropdb -U "$POSTGRES_USER" scratch'
-
-# real restore after losing the database: stop skjald-api in Coolify, then restore over an empty database
-#   (drop and recreate $POSTGRES_DB, or `pg_restore --clean --if-exists -d "$POSTGRES_DB"`), start skjald-api.
+# prove the newest dump is readable and complete; drops its scratch database afterwards
+AGE_KEY_FILE=/path/to/backup-age.key /opt/skjald/restore-test.sh
 ```
+
+The script fails rather than writing anything it cannot encrypt or copy: no age, no key, no **RCLONE_REMOTE** or no
+running **skjald-db** each stop it before a dump is taken. The plain dump is deleted the moment the encrypted file
+exists, so the only things on disk are encrypted, and the copy that survives the host is off it.
+
+The restore test restores into a scratch database, prints the row count of **installs**, **entitlements**, **usage** and
+**daily_cost**, and stops if any is empty or if **jobs** came back with rows (a dump from before the exclusion).
+
+Real restore after losing the database: stop **skjald-api** in Coolify, decrypt the newest dump with the private key,
+then restore over an empty database (**drop and recreate** the app database, or **pg_restore --clean --if-exists**),
+and start **skjald-api**.
 
 `<skjald-db container>`: `docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}'` (Coolify's names change every deploy).
 Docker volume snapshots of `pgdata` are a second, coarser option; `pg_dump` is the one a major-version upgrade can use.
