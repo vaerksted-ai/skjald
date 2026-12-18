@@ -28,9 +28,12 @@ RECIPIENT="$(tr -d ' \t\r\n' < "$AGE_RECIPIENT_FILE")"
 [ -n "$RCLONE_REMOTE" ] || { echo "RCLONE_REMOTE is not set; the dump would stay on this host only" >&2; exit 1; }
 command -v rclone >/dev/null 2>&1 || { echo "rclone is not installed" >&2; exit 1; }
 
-# Coolify names containers <service>-<uuid>-<deployId>; find ours by its compose label.
-CID="$(docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}' | head -n 1)"
-[ -n "$CID" ] || { echo "no running skjald-db container" >&2; exit 1; }
+# Coolify names containers <service>-<uuid>-<deployId>. The host also runs a preview stack with its own skjald-db,
+# so pick the database by the Coolify app name as well as the service label, and never guess between two matches.
+APP_NAME="${SKJALD_APP_NAME:-skjald-cloud-staging}"
+CID="$(docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}|{{.Label "coolify.resourceName"}}' | awk -F'|' -v want="$APP_NAME" '$2 == want { print $1 }')"
+[ -n "$CID" ] || { echo "no running skjald-db container for $APP_NAME (set SKJALD_APP_NAME)" >&2; exit 1; }
+[ "$(printf '%s\n' "$CID" | wc -l)" -eq 1 ] || { echo "more than one skjald-db container for $APP_NAME; refusing to pick one" >&2; exit 1; }
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 PLAIN="$BACKUP_DIR/skjald-$STAMP.dump.partial"
