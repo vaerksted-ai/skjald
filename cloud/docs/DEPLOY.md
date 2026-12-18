@@ -318,10 +318,14 @@ before reporting usage.
 ## Backup and restore
 
 What matters, in order: `installs`, `entitlements` (the one-subscription-one-install binding), `usage` (quota already spent) and
-`daily_cost`. **Losing these** gives every install a fresh trial and lets a subscription be rebound. **Not in the dump:** the `jobs` table's contents. The script
-passes `--exclude-table-data=jobs`, so a dump never contains `transcript`, `outcome` or `request`. Results expire after
-24 h anyway and the app is told to delete them after pickup; losing the rows costs the people with a job in flight one
-re-upload, and the table's schema stays in the dump. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
+`daily_cost`. **Losing these** gives every install a fresh trial and lets a subscription be rebound. **Not in the dump:** the rows that hold meeting content. The script
+passes `--exclude-table-data=jobs --exclude-table-data=sync_objects --exclude-table-data=sync_state`, so a dump never
+contains a job's `transcript`, `outcome` or `request`, the synced content in `sync_objects` (ciphertext), or the
+wrapped data keys in `sync_state`. Results expire after
+24 h anyway and the app is told to delete them after pickup; losing the job rows costs the people with a job in flight one
+re-upload, and the tables' schemas stay in the dump. `sync_plans` and `devices` stay in it too: they hold no meeting
+content. Both sync tables are empty while `SYNC_ENABLED=0`, so nothing changes in the dump until sync is turned on; the
+exclusion is what keeps the promise after that. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
 
 Setup, once, on the host:
 
@@ -335,7 +339,7 @@ Setup, once, on the host:
 - A lifecycle rule on the bucket deletes objects after 14 days, as a second guard beside the script's own.
 
 ```bash
-# nightly, on the host (cron): dump without job content, encrypt with age, copy off the host, keep 14 days both places
+# nightly, on the host (cron): dump without meeting content, encrypt with age, copy off the host, keep 14 days both places
 0 3 * * *  RCLONE_REMOTE=skjald-r2:skjald-backups /opt/skjald/backup-pg.sh >> /var/log/skjald-backup.log 2>&1
 
 # prove the newest dump is readable and complete; drops its scratch database afterwards
@@ -347,7 +351,9 @@ running **skjald-db** each stop it before a dump is taken. The plain dump is del
 exists, so the only things on disk are encrypted, and the copy that survives the host is off it.
 
 The restore test restores into a scratch database, prints the row count of **installs**, **entitlements**, **usage** and
-**daily_cost**, and stops if any is empty or if **jobs** came back with rows (a dump from before the exclusion).
+**daily_cost**, and stops if any is empty or if **jobs**, **sync_objects** or **sync_state** came back with rows (a dump
+from before the exclusion). A dump written before the sync tables existed has no such table, which the test reports
+and does not fail on.
 
 Real restore after losing the database: stop **skjald-api** in Coolify, decrypt the newest dump with the private key,
 then restore over an empty database (**drop and recreate** the app database, or **pg_restore --clean --if-exists**),
