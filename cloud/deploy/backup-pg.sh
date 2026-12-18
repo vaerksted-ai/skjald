@@ -15,7 +15,7 @@ mkdir -p "$BACKUP_DIR"
 OUT="$BACKUP_DIR/skjald-$(date -u +%Y%m%dT%H%M%SZ).dump"
 # -Fc: custom format, restorable with pg_restore (selective, parallel, version-tolerant). The credentials
 # are the container's own, so nothing secret is on this command line.
-docker exec "$CID" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$OUT.partial"
+docker exec "$CID" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --exclude-table-data=jobs' > "$OUT.partial"
 mv "$OUT.partial" "$OUT"
 # A dump that is suspiciously small is a failed dump.
 [ "$(wc -c < "$OUT")" -gt 2000 ] || { echo "dump is under 2 kB, treating as failed: $OUT" >&2; exit 1; }

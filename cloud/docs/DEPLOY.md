@@ -318,12 +318,13 @@ before reporting usage.
 ## Backup and restore
 
 What matters, in order: `installs`, `entitlements` (the one-subscription-one-install binding), `usage` (quota already spent) and
-`daily_cost`. **Losing these** gives every install a fresh trial and lets a subscription be rebound. **Safe to lose:** the `jobs`
-table's contents. Results expire after 24 h anyway and the app is told to delete them after pickup; losing them costs
-the people with a job in flight one re-upload. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
+`daily_cost`. **Losing these** gives every install a fresh trial and lets a subscription be rebound. **Not in the dump:** the `jobs` table's contents. The script
+passes `--exclude-table-data=jobs`, so a dump never contains `transcript`, `outcome` or `request`. Results expire after
+24 h anyway and the app is told to delete them after pickup; losing the rows costs the people with a job in flight one
+re-upload, and the table's schema stays in the dump. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
 
 ```bash
-# nightly, on the host (cron); keeps 14 days; then copy the directory off the host
+# nightly, on the host (cron); keeps 14 days; no job content; then copy the directory off the host
 0 3 * * *  /opt/skjald/backup-pg.sh >> /var/log/skjald-backup.log 2>&1
 
 # restore into a scratch database first, to prove the dump is readable
