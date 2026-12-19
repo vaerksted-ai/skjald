@@ -3,7 +3,7 @@
 > Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud. Cloud deletes results within 24 hours.
 
 ## Key facts
-- Recording on your device needs no account. On-device use is free with no meeting limit. Skjald Cloud costs 29 kr a month incl. VAT for 4 hours of Cloud processing a month, or 59 kr a month incl. VAT for 9 hours.
+- Recording on your device needs no account. The first 3 meetings are free on the phone and tablet apps. Skjald Cloud costs 29 kr a month incl. VAT for 4 hours of Cloud processing a month, or 59 kr a month incl. VAT for 9 hours.
 - Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU.
 
 ## English
