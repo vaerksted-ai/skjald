@@ -8,12 +8,18 @@
     <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Skjald records meetings with the microphone. By default the audio stays on this Mac. It is uploaded only if you choose Skjald Cloud for a meeting.</string>
+    <!--
+      Never shown: Skjald never opens the camera. The key stays because the binary links
+      AVFoundation (src-tauri/build.rs, and cidre's AVFoundation bindings), which carries the
+      camera APIs, and a build that references them without a purpose string can be refused at
+      upload. Revisit with a build once the link graph no longer pulls AVFoundation capture in.
+    -->
     <key>NSCameraUsageDescription</key>
-    <string>Skjald does not use the camera. This note is required because a bundled library references camera APIs; the app never asks for camera access.</string>
+    <string>Skjald records meetings with the microphone. It never uses the camera.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>This application needs screen recording permission to capture system audio during meetings.</string>
+    <string>Skjald uses screen recording permission only to hear the meeting: it captures the sound your Mac plays and never your screen. By default the audio stays on this Mac. It is uploaded only if you choose Skjald Cloud for a meeting.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>This application needs permission to capture system audio output for meeting transcription and recording.</string>
+    <string>Skjald records the sound your Mac plays, so the notes cover everyone in the meeting and not just you. By default the audio stays on this Mac. It is uploaded only if you choose Skjald Cloud for a meeting.</string>
     <key>com.apple.security.device.audio-input</key>
     <true/>
     <!--
