@@ -71,7 +71,7 @@ compiling the whole Rust tree. Either use one of the shell scripts above, or run
 `./scripts/build-llama-helper.sh [debug|release]` first. The shell scripts are the supported
 entry points; the raw pnpm scripts are for iterating once a sidecar is already in place.
 
-Build output (macOS): `target/release/bundle/macos/skjald.app` and
+Build output (macOS): `target/release/bundle/macos/Skjald.app` and
 `target/release/bundle/dmg/*.dmg`. Note this is the **workspace root** `target/`, not
 `frontend/src-tauri/target/`.
 

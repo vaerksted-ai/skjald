@@ -143,7 +143,7 @@ offered under "Copy to Skjald" / "Open in" (not in the share sheet's top row). D
 7. Send a .pdf: Skjald should not be offered. Send a corrupt .m4a: the sheet shows the validation
    error, not a crash.
 8. Mac: right-click a .m4a > Open With > Skjald; drop a file on the Dock icon (app closed and open).
-   Check `plutil -p /Applications/skjald.app/Contents/Info.plist` has `CFBundleDocumentTypes`;
+   Check `plutil -p /Applications/Skjald.app/Contents/Info.plist` has `CFBundleDocumentTypes`;
    if the Tauri bundler dropped it, add `bundle > fileAssociations` instead. The original file must
    still be where it was.
 9. The import sheet's footer line ("Or share any audio file...") shows on iPhone, iPad and Mac.
