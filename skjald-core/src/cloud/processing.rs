@@ -186,6 +186,19 @@ pub async fn set_meeting_choice(pool: &SqlitePool, meeting_id: &str, cloud: bool
     Ok(())
 }
 
+/// Remembers that this meeting's audio started going up to Skjald Cloud (`cloud_upload_started_at`).
+/// Written when an upload starts, before the service answers, so a failed or cancelled upload still
+/// counts as Cloud having had a hand in the meeting: its tag must never claim ON DEVICE. Idempotent,
+/// and the first moment is kept.
+pub async fn mark_cloud_upload_started(pool: &SqlitePool, meeting_id: &str) {
+    let now = chrono::Utc::now().to_rfc3339();
+    let _ = sqlx::query("UPDATE meetings SET cloud_upload_started_at = ? WHERE id = ? AND cloud_upload_started_at IS NULL")
+        .bind(now)
+        .bind(meeting_id)
+        .execute(pool)
+        .await;
+}
+
 /// Remembers that this meeting's transcript or outcome came from Skjald Cloud (`cloud_processed_at`).
 /// Called when a cloud result is stored; idempotent.
 pub async fn mark_cloud_processed(pool: &SqlitePool, meeting_id: &str) {
