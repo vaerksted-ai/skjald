@@ -7,7 +7,7 @@
     <key>NSCalendarsUsageDescription</key>
     <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Skjald records meetings with the microphone. By default the audio stays on this Mac. It is uploaded only if you choose Skjald Cloud for a meeting.</string>
+    <string>Skjald records meetings with the microphone. By default the audio stays on this Mac. It is uploaded only if you choose Skjald Cloud for a meeting; an outside model you choose for the write-up receives the transcript text, not the audio.</string>
     <!--
       Never shown: Skjald never opens the camera. The key stays because the binary links
       AVFoundation (src-tauri/build.rs, and cidre's AVFoundation bindings), which carries the
