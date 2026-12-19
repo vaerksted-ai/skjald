@@ -703,13 +703,13 @@ enum ProcessingRules {
 
     /// Shown when the outcome could not be written.
     static func outcomeFailedNote(_ error: String?) -> String {
-        "The outcome could not be written\(error.map { ": \($0)" } ?? ""). The recording and the transcript are kept."
+        "The outcome could not be written\(FailureText.after(error)). The recording and the transcript are kept."
     }
 
     /// A take recorded while the speech model is still downloading has no transcript to write from. That is not a
     /// failure of the outcome: the recording is safe and waits for the model.
     static func waitsForSpeechModel(error: String?, modelPresent: Bool) -> Bool {
-        !modelPresent && (error?.localizedCaseInsensitiveContains("no transcript") ?? false)
+        !modelPresent && FailureText.kind(error) == .model
     }
 
     static let waitingForModelTitle = "Waiting for the speech model."
@@ -746,6 +746,44 @@ enum ProcessingRules {
     /// "Read 31 min": the button that opens what there is. Under a minute it just says so.
     static func readPartialLabel(transcribedUntil: Double?) -> String {
         wholeMinutes(transcribedUntil).map { "Read \($0) min" } ?? "Read what I have"
+    }
+}
+
+// MARK: - A failure said plainly
+
+/// The line a person reads when something failed. The core's own message is engine text ("Unable to create
+/// the llama context", "Could not reach Skjald Cloud"): it belongs in Settings > Diagnostics, where the caller
+/// that has it adds a line, and never on screen. Matched for the causes a person can do something about, like
+/// `ProcessingRules.unfinishedBody`; anything else is one plain line.
+enum FailureText {
+    enum Kind { case memory, network, model, disk, other }
+
+    /// Which cause the core's text names. Order matters: a write-up that ran out of memory also names the model.
+    static func kind(_ raw: String?) -> Kind {
+        let text = (raw ?? "").lowercased()
+        if text.isEmpty { return .other }
+        if text.range(of: #"memory|llama context|\boom\b|alloc|jetsam"#, options: .regularExpression) != nil { return .memory }
+        if text.range(of: #"could not reach|network|offline|timeout|timed out|connection|connect|internet|socket|url"#, options: .regularExpression) != nil { return .network }
+        if text.range(of: #"no space|disk|storage|enospc"#, options: .regularExpression) != nil { return .disk }
+        if text.range(of: #"model|whisper|parakeet|hviske|no transcript"#, options: .regularExpression) != nil { return .model }
+        return .other
+    }
+
+    /// A clause a sentence can carry after a colon: "I could not write this up: the phone ran out of memory."
+    static func clause(_ raw: String?) -> String {
+        switch kind(raw) {
+        case .memory: return "the phone ran out of memory"
+        case .network: return "the connection failed"
+        case .model: return "the speech model is not ready"
+        case .disk: return "the phone has no space left"
+        case .other: return "something went wrong"
+        }
+    }
+
+    /// ": the phone ran out of memory", or "" when there is no message to add anything the sentence does not already say.
+    static func after(_ raw: String?) -> String {
+        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+        return ": \(clause(raw))"
     }
 }
 

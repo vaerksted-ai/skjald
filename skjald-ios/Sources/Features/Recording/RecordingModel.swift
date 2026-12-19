@@ -498,6 +498,7 @@ final class RecordingModel: ObservableObject {
             refresh(core)
             RecordingHaptics.impact(.light)
         } catch {
+            diagNote(category: "recording", message: "could not pause or resume: \(error)")
             errorMessage = error.skjaldText
         }
     }
@@ -543,6 +544,7 @@ final class RecordingModel: ObservableObject {
             if result.meetingId != nil { CompactionQueue.shared.schedule(folder: result.folderPath) }
             if result.meetingId != nil { RecordingHaptics.success() }
         } catch {
+            diagNote(category: "recording", message: "could not stop and save: \(error)")
             teardown()
             errorMessage = error.skjaldText
             phase = .idle

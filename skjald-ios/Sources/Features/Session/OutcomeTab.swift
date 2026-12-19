@@ -68,7 +68,7 @@ struct OutcomeTab: View {
                 .padding(.top, 24)
             } else {
                 if outcome.status == "failed" {
-                    Text("Writing it up again failed\(outcome.error.map { ": \($0)" } ?? ""). This is the earlier write-up.")
+                    Text("Writing it up again failed\(FailureText.after(outcome.error)). This is the earlier write-up.")
                         .font(Theme.body(14))
                         .leading(14, 1.5)
                         .foregroundStyle(Theme.dim)
