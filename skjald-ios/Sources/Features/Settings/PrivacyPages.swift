@@ -691,6 +691,8 @@ struct ProcessingRecordPage: View {
     @State private var sessionId: String?
     @State private var events: [AuditEvent]?
     @State private var picking = false
+    /// Signed in to Skjald Cloud (or connected with a beta key): the Controller row then names the service.
+    @State private var cloudConnected = false
 
     private var session: TimelineSession? { sessions?.first { $0.id == sessionId } }
 
@@ -699,7 +701,7 @@ struct ProcessingRecordPage: View {
             if let record {
                 SettingsCard(title: "Processing record",
                              description: "The facts a record of processing asks for, filled in for you as the controller.") {
-                    ForEach(SettingsCopy.processingRecordRows(record), id: \.title) { row in
+                    ForEach(SettingsCopy.processingRecordRows(record, cloudConnected: cloudConnected), id: \.title) { row in
                         SettingsRow(title: row.title, description: row.description)
                     }
                 }
@@ -737,6 +739,8 @@ struct ProcessingRecordPage: View {
 
     private func load() async {
         guard let core = try? await model.core() else { return }
+        // Read the account first: the card must not draw "Skjald has no account" while the status call is in flight.
+        cloudConnected = AccountSummary(await core.cloudStatus()).signedIn
         do { record = try await core.processingRecord(facts: SettingsDevice.facts()) }
         catch { model.show("Could not read the processing record.") }
         let list = ((try? await core.timeline()) ?? []).sorted {

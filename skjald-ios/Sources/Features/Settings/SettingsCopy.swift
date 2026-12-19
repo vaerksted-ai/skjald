@@ -494,11 +494,26 @@ enum SettingsCopy {
         return seen.isEmpty ? base : "\(base) Consent rules applied: \(seen.joined(separator: ", "))."
     }
 
-    /// The Processing record card's seven rows. Skjald Cloud is off, so the cloud wording never applies.
-    static func processingRecordRows(_ r: ProcessingRecord) -> [(title: String, description: String)] {
+    /// "You. ...": who is the controller. A person with Cloud connected has an account, and the meetings they send
+    /// to Skjald Cloud are processed on their behalf by the service. Sessions they keep on the device still never
+    /// reach Skjald, so the row must not claim there is no account when there is one.
+    private static func controllerSentence(_ r: ProcessingRecord, cloudConnected: Bool) -> String {
+        if r.processOn == "cloud" {
+            return "You. Skjald Cloud, our service in Germany, processes this meeting on your behalf."
+        }
+        if cloudConnected {
+            return "You. Skjald Cloud, our service in Germany, processes meetings you send to it on your behalf. It cannot see the sessions you keep on this \(r.deviceKind)."
+        }
+        return "You. Skjald has no account and cannot see a single session."
+    }
+
+    /// The Processing record card's seven rows. `cloudConnected` is true while a person is signed in to Skjald
+    /// Cloud (or connected with a beta key): the Controller row then names the service and where it runs, because
+    /// "Skjald has no account" is not true for them.
+    static func processingRecordRows(_ r: ProcessingRecord, cloudConnected: Bool = false) -> [(title: String, description: String)] {
         let device = r.deviceKind
         return [
-            ("Controller", "You. Skjald has no account and cannot see a single session."),
+            ("Controller", controllerSentence(r, cloudConnected: cloudConnected)),
             ("Processing", processingSentence(r, device: device)),
             ("Legal basis", legalBasisSentence(r)),
             ("Storage", storageSentence(r, device: device)),
@@ -728,7 +743,8 @@ enum SettingsCopy {
 
     static let reminderOptions: [(value: String, label: String)] = [("off", "Off"), ("5", "5 min"), ("10", "10 min"), ("15", "15 min")]
 
-    // MARK: Plan (plan.ts) — the offer card; Skjald Cloud is off, so this is UI only.
+    // MARK: Plan (plan.ts) — the offer card. Skjald Cloud is on (the Account page and sign-in exist), but first
+    // run still offers only "On this phone" (`PlanConfig.cloudPlansForSale` is false).
     static let cloudPriceKr = 39
     static let cloudWordsIncluded = 100_000
     static let planCardEyebrow = "Skjald Cloud"
