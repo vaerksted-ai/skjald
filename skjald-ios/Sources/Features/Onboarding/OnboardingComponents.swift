@@ -67,7 +67,7 @@ struct OnboardingPrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 24)
             .frame(height: 56)
-            .background(Capsule().fill(Theme.sunset))
+            .background(Capsule().fill(Theme.sunsetDeep))
             .overlay(
                 Capsule().strokeBorder(
                     LinearGradient(colors: [Color.white.opacity(0.24), .clear], startPoint: .top, endPoint: .center),

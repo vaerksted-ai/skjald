@@ -63,7 +63,7 @@ struct IdleView: View {
         Button { flow.begin(recorder: recorder, transfer: transfer) } label: {
           Text("Record").scaledFont(15, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunset).clipShape(Capsule())
+        .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
         if let failure = flow.failure { Text(failure).font(.footnote).foregroundStyle(Palette.pink) }
 
         #if DEBUG
@@ -119,7 +119,7 @@ struct ConsentView: View {
           Text(copy.go).scaledFont(14, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain).foregroundStyle(.white)
-        .background(Palette.sunset.opacity(copy.enabled ? 1 : 0.35)).clipShape(Capsule())
+        .background(Palette.sunsetDeep.opacity(copy.enabled ? 1 : 0.35)).clipShape(Capsule())
         .disabled(!copy.enabled)
         // Stays under every step: on the waiting step it also withdraws the request on the phone.
         Button { flow.cancel(transfer: transfer) } label: {
@@ -209,9 +209,9 @@ struct RecordingView: View {
     return "Saved on watch"
   }
 
-  /// Press and hold (`HoldToStop`): the glass pill fills left to right with the sunset gradient
-  /// (a fade with Reduce Motion) and stops when full. A tap shows "Hold to stop". Assistive
-  /// technologies activate it like a button: a plain stop, no hold.
+  /// Press and hold (`HoldToStop`): the glass pill fills left to right with the deep sunset gradient
+  /// (the bright one is too light for the white Stop label) and stops when full. A tap shows
+  /// "Hold to stop". Assistive technologies activate it like a button: a plain stop, no hold.
   private var stopPill: some View {
     TimelineView(.animation(paused: holdStart == nil)) { context in
       let held = holdStart.map { context.date.timeIntervalSince($0) } ?? 0
@@ -219,7 +219,7 @@ struct RecordingView: View {
       ZStack(alignment: .leading) {
         Capsule().fill(Palette.glass)
         GeometryReader { proxy in
-          Capsule().fill(Palette.sunsetAcross)
+          Capsule().fill(Palette.sunsetDeepAcross)
             .frame(width: reduceMotion ? proxy.size.width : proxy.size.width * fill)
             .opacity(reduceMotion ? fill : 1)
         }

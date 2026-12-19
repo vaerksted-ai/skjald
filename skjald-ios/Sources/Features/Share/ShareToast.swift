@@ -93,7 +93,7 @@ private struct ShareToastPill: View {
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
-                    .background(Capsule().fill(Theme.sunset))
+                    .background(Capsule().fill(Theme.sunsetDeep))
                     .shadow(color: Color(hex: 0xFF4FA3, alpha: 0.35), radius: 15, x: 0, y: 10)
                 Button(action: onAction) {
                     Text(label)
@@ -131,7 +131,7 @@ private struct ShareToastPill: View {
         case .ok, .pending:
             // `bg-sunset text-on-sunset shadow-pill`
             text.foregroundStyle(Color.white)
-                .background(Capsule().fill(Theme.sunset))
+                .background(Capsule().fill(Theme.sunsetDeep))
                 .shadow(color: Color(hex: 0xFF4FA3, alpha: 0.35), radius: 15, x: 0, y: 10)
         }
     }

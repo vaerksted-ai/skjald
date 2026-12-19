@@ -127,7 +127,7 @@ struct SessionSunsetButton: View {
                 .foregroundStyle(SessionStyle.onSunset)
                 .padding(.horizontal, 22)
                 .frame(minHeight: 44)
-                .background(Theme.sunset, in: Capsule())
+                .background(Theme.sunsetDeep, in: Capsule())
         }
         .sessionPress()
         .disabled(disabled)

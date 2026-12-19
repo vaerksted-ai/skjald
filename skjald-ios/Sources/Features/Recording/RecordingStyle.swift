@@ -118,7 +118,7 @@ struct SunsetTextButton: View {
                 .frame(maxWidth: fillsWidth ? .infinity : nil)
                 .frame(height: 56)
                 .background(
-                    Capsule().fill(enabled ? AnyShapeStyle(Theme.sunset) : AnyShapeStyle(Theme.foreground.opacity(0.08)))
+                    Capsule().fill(enabled ? AnyShapeStyle(Theme.sunsetDeep) : AnyShapeStyle(Theme.foreground.opacity(0.08)))
                 )
                 .shadow(color: enabled ? RecordingTokens.pillShadow : .clear, radius: 15, y: 10)
         }
