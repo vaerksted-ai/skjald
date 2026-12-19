@@ -185,9 +185,6 @@ export const PLAN_BILLING_NOTE =
 export const PLAN_CONFIRMING = 'Confirming with the App Store…';
 export const PLAN_ACTIVE_NOTE =
   'Cloud processing is now available in Settings. Past 100 000 words, processing goes back to the device. Nothing is billed extra.';
-export const PLAN_TEAM_LABEL = 'Team and Enterprise';
-/** PLACEHOLDER on a reserved domain, like the legal URLs below: the owner supplies the real page. */
-export const PLAN_TEAM_URL = 'https://example.invalid/TODO-skjald-team-and-enterprise';
 
 /** The price shown on the card: the store's own string, else the prototype's "49 kr". */
 export function cardPrice(price: string | null): string {

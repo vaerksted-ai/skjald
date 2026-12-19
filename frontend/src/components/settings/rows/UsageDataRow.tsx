@@ -10,7 +10,7 @@ import { Analytics } from '@/lib/analytics';
 import { ButtonRow, SwitchRow } from '../rows';
 
 const ANALYTICS_DEFAULT_OFF_MIGRATION_KEY = 'analyticsDefaultOffMigrationV1';
-const PRIVACY_POLICY_URL = 'https://github.com/vaerksted-ai/skjald/blob/main/PRIVACY_POLICY.md';
+const PRIVACY_POLICY_URL = 'https://skjald.app/privacy';
 
 /**
  * "Share usage data" (the prototype said "anonymous"; the data carries a persistent random ID, so

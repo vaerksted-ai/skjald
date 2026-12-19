@@ -15,8 +15,6 @@ import {
   PLAN_CARD_EYEBROW,
   PLAN_CARD_POINTS,
   PLAN_CONFIRMING,
-  PLAN_TEAM_LABEL,
-  PLAN_TEAM_URL,
   activeHeadline,
   cardPrice,
   formatWords,
@@ -38,8 +36,8 @@ const LINK = 'min-h-11 text-[0.8125rem] text-cyan focus-visible:outline-none foc
 
 /**
  * The plan and purchase card (design v5.1 "Plan and purchase"): one card with three states.
- * Offer (price, the points, Subscribe, how Apple bills it, Restore purchases, Team and
- * Enterprise), confirming with the App Store, and active (renews date, words, Manage in iOS
+ * Offer (price, the points, Subscribe, how Apple bills it, Restore purchases), confirming
+ * with the App Store, and active (renews date, words, Manage in iOS
  * Settings, Restore purchases). Start in Settings and the cloud-without-plan prompt both open
  * it. The plan turns on only when the purchase completes: `plan` is what the service says,
  * never what this card hopes.
@@ -204,18 +202,13 @@ export function PaywallDialog({
                   </p>
                 </div>
               )}
-              <div className="mt-1 flex items-center justify-between">
-                {onRestore ? (
+              {onRestore && (
+                <div className="mt-1 flex items-center">
                   <button type="button" onClick={() => void restore()} className={LINK}>
                     Restore purchases
                   </button>
-                ) : (
-                  <span />
-                )}
-                <button type="button" onClick={() => openExternal(PLAN_TEAM_URL, PLAN_TEAM_LABEL)} className={LINK}>
-                  {PLAN_TEAM_LABEL}
-                </button>
-              </div>
+                </div>
+              )}
               {notice && (
                 <p role="status" className="mt-2 text-pretty text-[0.8125rem] leading-[1.5] text-fg">
                   {notice}
