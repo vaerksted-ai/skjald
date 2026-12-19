@@ -82,7 +82,7 @@ export function WatchConsentCard() {
             type="button"
             onClick={dismiss}
             className={`press min-h-11 rounded-full px-5 text-[0.875rem] font-semibold ${
-              done ? 'bg-sunset text-on-sunset' : 'border border-border text-fg'
+              done ? 'bg-sunset-deep text-on-sunset' : 'border border-border text-fg'
             }`}
           >
             {done ? 'Done' : 'Close'}

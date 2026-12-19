@@ -183,7 +183,7 @@ export function PaywallDialog({
                 type="button"
                 onClick={() => void start()}
                 disabled={appStore && price === null}
-                className="press mt-[22px] min-h-[54px] py-2 w-full rounded-full bg-sunset text-[1rem] font-bold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
+                className="press mt-[22px] min-h-[54px] py-2 w-full rounded-full bg-sunset-deep text-[1rem] font-bold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
               >
                 {subscribeLabel(price)}
               </button>

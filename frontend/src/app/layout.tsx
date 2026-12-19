@@ -286,7 +286,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
             icon: 'mt-0.5 shrink-0',
             error: '!border-pink/60 [&_[data-icon]]:text-pink',
             success: '[&_[data-icon]]:text-cyan',
-            actionButton: 'rounded-full bg-sunset px-3 py-1.5 text-[0.8125rem] font-medium text-on-sunset',
+            actionButton: 'rounded-full bg-sunset-deep px-3 py-1.5 text-[0.8125rem] font-medium text-on-sunset',
             cancelButton: 'rounded-full border-[0.5px] border-border px-3 py-1.5 text-[0.8125rem] text-fg',
           },
         }}

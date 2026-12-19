@@ -310,7 +310,7 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
           <button
             type="button"
             onClick={start}
-            className="press mt-4 h-14 w-full rounded-full bg-sunset text-[1rem] font-semibold text-on-sunset shadow-[0_12px_30px_rgba(255,79,163,0.3)] active:scale-[0.98]"
+            className="press mt-4 h-14 w-full rounded-full bg-sunset-deep text-[1rem] font-semibold text-on-sunset shadow-[0_12px_30px_rgba(255,79,163,0.3)] active:scale-[0.98]"
           >
             {isText ? 'Import transcript' : 'Write it up'}
           </button>

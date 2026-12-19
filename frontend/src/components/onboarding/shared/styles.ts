@@ -2,7 +2,7 @@ const FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
 /** The one primary action: the sunset pill (prototype: 56 px, white 16/600, pink glow). */
-export const PRIMARY_BUTTON = `press inline-flex h-14 items-center justify-center gap-2.5 rounded-full bg-sunset px-6 text-[1rem] font-semibold text-on-sunset shadow-button-primary transition-opacity disabled:cursor-progress disabled:opacity-50 ${FOCUS}`;
+export const PRIMARY_BUTTON = `press inline-flex h-14 items-center justify-center gap-2.5 rounded-full bg-sunset-deep px-6 text-[1rem] font-semibold text-on-sunset shadow-button-primary transition-opacity disabled:cursor-progress disabled:opacity-50 ${FOCUS}`;
 
 /** The glass pill beside it ("Not now"). */
 export const SECONDARY_BUTTON = `glass press inline-flex h-14 items-center justify-center px-5 text-[0.9375rem] font-semibold text-fg transition-colors hover:border-cyan/60 disabled:opacity-50 ${FOCUS}`;

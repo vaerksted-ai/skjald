@@ -47,7 +47,7 @@ function SheetHeader({ onUpgrade, onClose }: { onUpgrade: (() => void) | null; o
         <button
           type="button"
           onClick={onUpgrade}
-          className="press ml-auto min-h-11 shrink-0 rounded-full bg-sunset px-4 text-[0.875rem] font-semibold text-on-sunset shadow-pill"
+          className="press ml-auto min-h-11 shrink-0 rounded-full bg-sunset-deep px-4 text-[0.875rem] font-semibold text-on-sunset shadow-pill"
         >
           Upgrade
         </button>

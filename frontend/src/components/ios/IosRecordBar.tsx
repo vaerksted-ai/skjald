@@ -85,7 +85,7 @@ export function IosRecordBar() {
           handleRecordingToggle();
         }}
         aria-label="Record"
-        className="pointer-events-auto flex min-h-12 animate-glow items-center justify-center gap-2 rounded-full bg-sunset px-6 text-[1rem] font-semibold text-on-sunset transition-transform active:scale-[0.96]"
+        className="pointer-events-auto flex min-h-12 animate-glow items-center justify-center gap-2 rounded-full bg-sunset-deep px-6 text-[1rem] font-semibold text-on-sunset transition-transform active:scale-[0.96]"
       >
         <span aria-hidden className="h-2 w-2 rounded-full bg-on-sunset" />
         <span>Record</span>

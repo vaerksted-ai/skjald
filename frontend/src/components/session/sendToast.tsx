@@ -16,7 +16,7 @@ export function sendToast(message: string, kind: 'ok' | 'problem' | 'pending' = 
   const look =
     kind === 'problem'
       ? 'glass text-pink'
-      : 'bg-sunset text-on-sunset shadow-pill';
+      : 'bg-sunset-deep text-on-sunset shadow-pill';
   toast.custom(
     () => (
       <span
