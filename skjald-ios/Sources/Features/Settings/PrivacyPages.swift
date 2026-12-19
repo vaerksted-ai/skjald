@@ -739,9 +739,10 @@ struct ProcessingRecordPage: View {
 
     private func load() async {
         guard let core = try? await model.core() else { return }
+        // Read the account first: the card must not draw "Skjald has no account" while the status call is in flight.
+        cloudConnected = AccountSummary(await core.cloudStatus()).signedIn
         do { record = try await core.processingRecord(facts: SettingsDevice.facts()) }
         catch { model.show("Could not read the processing record.") }
-        cloudConnected = AccountSummary(await core.cloudStatus()).signedIn
         let list = ((try? await core.timeline()) ?? []).sorted {
             (SettingsCopy.parseDate($0.startedAt) ?? .distantPast) > (SettingsCopy.parseDate($1.startedAt) ?? .distantPast)
         }
