@@ -209,9 +209,9 @@ struct RecordingView: View {
     return "Saved on watch"
   }
 
-  /// Press and hold (`HoldToStop`): the glass pill fills left to right with the sunset gradient
-  /// (a fade with Reduce Motion) and stops when full. A tap shows "Hold to stop". Assistive
-  /// technologies activate it like a button: a plain stop, no hold.
+  /// Press and hold (`HoldToStop`): the glass pill fills left to right with the deep sunset gradient
+  /// (the bright one is too light for the white Stop label) and stops when full. A tap shows
+  /// "Hold to stop". Assistive technologies activate it like a button: a plain stop, no hold.
   private var stopPill: some View {
     TimelineView(.animation(paused: holdStart == nil)) { context in
       let held = holdStart.map { context.date.timeIntervalSince($0) } ?? 0
@@ -219,7 +219,7 @@ struct RecordingView: View {
       ZStack(alignment: .leading) {
         Capsule().fill(Palette.glass)
         GeometryReader { proxy in
-          Capsule().fill(Palette.sunsetAcross)
+          Capsule().fill(Palette.sunsetDeepAcross)
             .frame(width: reduceMotion ? proxy.size.width : proxy.size.width * fill)
             .opacity(reduceMotion ? fill : 1)
         }

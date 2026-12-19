@@ -19,4 +19,6 @@ enum Palette {
   /// The deeper stops (#B8336E, #7A2E8F, #3D2A8F): white labels on it read 5.6:1 or more.
   static let sunsetDeep = LinearGradient(colors: [Color(red: 0.722, green: 0.2, blue: 0.431), Color(red: 0.478, green: 0.18, blue: 0.561), Color(red: 0.239, green: 0.165, blue: 0.561)], startPoint: .topLeading, endPoint: .bottomTrailing)
   static let sunsetAcross = LinearGradient(colors: [amber, pink, violet], startPoint: .leading, endPoint: .trailing)
+  /// The deep stops laid left to right: the hold-to-stop fill runs under the white Stop label, so it needs 4.5:1.
+  static let sunsetDeepAcross = LinearGradient(colors: [Color(red: 0.722, green: 0.2, blue: 0.431), Color(red: 0.478, green: 0.18, blue: 0.561), Color(red: 0.239, green: 0.165, blue: 0.561)], startPoint: .leading, endPoint: .trailing)
 }
