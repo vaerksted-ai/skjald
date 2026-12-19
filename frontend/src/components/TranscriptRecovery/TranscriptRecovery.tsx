@@ -79,7 +79,7 @@ export function TranscriptRecovery({ isOpen, onClose, recoverableMeetings, onRec
             type="button"
             onClick={writeItUp}
             disabled={busy !== null}
-            className="press h-11 flex-1 rounded-full bg-sunset text-[0.875rem] font-semibold text-on-sunset disabled:opacity-50"
+            className="press h-11 flex-1 rounded-full bg-sunset-deep text-[0.875rem] font-semibold text-on-sunset disabled:opacity-50"
           >
             {busy === 'write' ? 'Writing it up…' : 'Write it up'}
           </button>

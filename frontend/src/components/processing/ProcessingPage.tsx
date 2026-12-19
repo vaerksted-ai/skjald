@@ -75,7 +75,7 @@ export function SunsetButton({ label, onClick, disabled }: { label: string; onCl
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`h-14 rounded-full bg-sunset text-[1rem] font-semibold text-on-sunset shadow-pill transition-transform active:scale-[0.98] disabled:opacity-50 ${
+      className={`h-14 rounded-full bg-sunset-deep text-[1rem] font-semibold text-on-sunset shadow-pill transition-transform active:scale-[0.98] disabled:opacity-50 ${
         phone ? 'flex-1' : 'px-9'
       }`}
     >

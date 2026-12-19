@@ -175,7 +175,7 @@ export function AskBar({
             onClick={() => ask.submit(ask.draft)}
             aria-label="Ask"
             disabled={ask.status === 'loading' || !ask.draft.trim()}
-            className="press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sunset text-on-sunset transition-opacity after:absolute after:-inset-0.5 after:content-[''] disabled:opacity-40"
+            className="press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sunset-deep text-on-sunset transition-opacity after:absolute after:-inset-0.5 after:content-[''] disabled:opacity-40"
           >
             <ArrowUp aria-hidden className="h-4 w-4" strokeWidth={2.2} />
           </button>

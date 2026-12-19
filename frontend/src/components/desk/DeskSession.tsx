@@ -91,7 +91,7 @@ export function DeskSession({
           <button
             type="button"
             title={mac ? 'Send (⇧⌘S)' : 'Send'}
-            className="press min-h-11 py-2 rounded-full bg-sunset px-[22px] text-[0.875rem] font-semibold text-on-sunset shadow-pill"
+            className="press min-h-11 py-2 rounded-full bg-sunset-deep px-[22px] text-[0.875rem] font-semibold text-on-sunset shadow-pill"
           >
             Send
           </button>

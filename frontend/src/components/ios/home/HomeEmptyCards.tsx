@@ -13,7 +13,7 @@ import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 const DISMISS_KEY = 'skjald.home.calendarOffDismissed';
 const CARD = 'glass animate-fade !rounded-[18px] px-[18px] py-4';
 const PRIMARY =
-  'press min-h-11 py-2 rounded-full bg-sunset px-5 text-[0.875rem] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'press min-h-11 py-2 rounded-full bg-sunset-deep px-5 text-[0.875rem] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const SECONDARY =
   'press min-h-11 py-2 rounded-full border-[0.5px] border-rule px-5 text-[0.875rem] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
