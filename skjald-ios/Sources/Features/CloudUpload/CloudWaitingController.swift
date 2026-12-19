@@ -113,7 +113,7 @@ final class CloudWaitingController: ObservableObject {
                     else { try await core.downloadSpeechModel(provider: recommendation.transcriptProvider, name: recommendation.transcriptModel) }
                 } catch {
                     // A model already here or already coming is fine; a real failure shows on Home's download card.
-                    diagNote(category: "models", message: "download for a take waiting for Cloud: \(error.skjaldText)")
+                    diagNote(category: "models", message: "download for a take waiting for Cloud: \(error.technicalText)")
                 }
             }
         }

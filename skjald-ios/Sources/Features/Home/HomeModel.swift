@@ -278,7 +278,7 @@ final class HomeModel: ObservableObject {
                     try await OutcomeActions.current.transcribeRest(id)
                     try await OutcomeActions.current.writeOutcome(id, nil)
                 } catch {
-                    diagNote(category: "models", message: "could not finish \(id) after the model arrived: \(error.skjaldText)")
+                    diagNote(category: "models", message: "could not finish \(id) after the model arrived: \(error.technicalText)")
                 }
                 self?.waitingForModel = max(0, (self?.waitingForModel ?? 1) - 1)
                 NotificationCenter.default.post(name: .skjaldLifecycleChangedData, object: nil)

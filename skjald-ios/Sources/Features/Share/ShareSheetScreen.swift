@@ -92,7 +92,8 @@ struct ShareSheetScreen: View {
         do {
             core = try await store.coreHandle()
         } catch {
-            ShareToastCenter.shared.show("The destinations could not be loaded: \(ShareActions.message(of: error))", .problem)
+            diagNote(category: "share", message: "the destinations could not be loaded: \(ShareActions.message(of: error))")
+            ShareToastCenter.shared.show("The destinations could not be loaded\(FailureText.after(ShareActions.message(of: error)))", .problem)
             destinations = []
             return
         }
@@ -100,7 +101,8 @@ struct ShareSheetScreen: View {
         do {
             enabled = try await core.shareListDestinations().filter(\.enabled)
         } catch {
-            ShareToastCenter.shared.show("The destinations could not be loaded: \(ShareActions.message(of: error))", .problem)
+            diagNote(category: "share", message: "the destinations could not be loaded: \(ShareActions.message(of: error))")
+            ShareToastCenter.shared.show("The destinations could not be loaded\(FailureText.after(ShareActions.message(of: error)))", .problem)
         }
         hasConsent = (try? await core.shareHasConsent(meetingId: sessionId)) ?? false
         needsReview = await core.meetingNeedsReview(meetingId: sessionId)
