@@ -20,8 +20,10 @@ enum Theme {
     static let surface = Color.dynamic(dark: 0x1E1B34, light: 0xFFFFFF)
 
     // MARK: Accents
-    static let pink = Color.dynamic(dark: 0xFF4FA3, light: 0xE0348A)
-    static let cyan = Color.dynamic(dark: 0x5CE6FF, light: 0x0B93B5)
+    /// Light values clear 4.5:1 for body-size text on the page, background and card surfaces
+    /// (dark values already did).
+    static let pink = Color.dynamic(dark: 0xFF4FA3, light: 0xBE2873)
+    static let cyan = Color.dynamic(dark: 0x5CE6FF, light: 0x097390)
 
     // MARK: Hairlines and glass
     static let rule = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.10)
@@ -40,11 +42,11 @@ enum Theme {
     static let bg0 = Color.dynamic(dark: 0x151328, light: 0xF7F5FB, alpha: 0)
     static let grab = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.25, lightAlpha: 0.20)
     static let shadow = Color.dynamic(dark: 0x0E0D1C, light: 0x1B1730, alpha: 0.50, lightAlpha: 0.18)
-    static let pinkBorder = Color.dynamic(dark: 0xFF4FA3, light: 0xE0348A, alpha: 0.55, lightAlpha: 0.50)
-    static let pinkFill = Color.dynamic(dark: 0xFF4FA3, light: 0xE0348A, alpha: 0.10, lightAlpha: 0.08)
-    static let pinkFill2 = Color.dynamic(dark: 0xFF4FA3, light: 0xE0348A, alpha: 0.20, lightAlpha: 0.16)
-    static let cyanBorder = Color.dynamic(dark: 0x5CE6FF, light: 0x0B93B5, alpha: 0.50)
-    static let cyanFill = Color.dynamic(dark: 0x5CE6FF, light: 0x0B93B5, alpha: 0.06)
+    static let pinkBorder = Color.dynamic(dark: 0xFF4FA3, light: 0xBE2873, alpha: 0.55, lightAlpha: 0.50)
+    static let pinkFill = Color.dynamic(dark: 0xFF4FA3, light: 0xBE2873, alpha: 0.10, lightAlpha: 0.08)
+    static let pinkFill2 = Color.dynamic(dark: 0xFF4FA3, light: 0xBE2873, alpha: 0.20, lightAlpha: 0.16)
+    static let cyanBorder = Color.dynamic(dark: 0x5CE6FF, light: 0x097390, alpha: 0.50)
+    static let cyanFill = Color.dynamic(dark: 0x5CE6FF, light: 0x097390, alpha: 0.06)
     /// `--glass-border` / `--glass-edge`: the 0.5 pt edge of every glass surface.
     static let glassBorder = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.20, lightAlpha: 0.14)
     /// Opaque fills used when Reduce Transparency is on (alpha .92, README).
