@@ -63,7 +63,7 @@ struct IdleView: View {
         Button { flow.begin(recorder: recorder, transfer: transfer) } label: {
           Text("Record").scaledFont(15, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunset).clipShape(Capsule())
+        .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
         if let failure = flow.failure { Text(failure).font(.footnote).foregroundStyle(Palette.pink) }
 
         #if DEBUG
@@ -119,7 +119,7 @@ struct ConsentView: View {
           Text(copy.go).scaledFont(14, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain).foregroundStyle(.white)
-        .background(Palette.sunset.opacity(copy.enabled ? 1 : 0.35)).clipShape(Capsule())
+        .background(Palette.sunsetDeep.opacity(copy.enabled ? 1 : 0.35)).clipShape(Capsule())
         .disabled(!copy.enabled)
         // Stays under every step: on the waiting step it also withdraws the request on the phone.
         Button { flow.cancel(transfer: transfer) } label: {

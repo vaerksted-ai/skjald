@@ -16,5 +16,7 @@ enum Palette {
   static let glass = Color(red: 0.953, green: 0.933, blue: 0.965).opacity(0.10)  // #F3EEF6 at 10%
   static let hairline = Color(red: 0.953, green: 0.933, blue: 0.965).opacity(0.20)  // #F3EEF6 at 20%
   static let sunset = LinearGradient(colors: [amber, pink, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+  /// The deeper stops (#B8336E, #7A2E8F, #3D2A8F): white labels on it read 5.6:1 or more.
+  static let sunsetDeep = LinearGradient(colors: [Color(red: 0.722, green: 0.2, blue: 0.431), Color(red: 0.478, green: 0.18, blue: 0.561), Color(red: 0.239, green: 0.165, blue: 0.561)], startPoint: .topLeading, endPoint: .bottomTrailing)
   static let sunsetAcross = LinearGradient(colors: [amber, pink, violet], startPoint: .leading, endPoint: .trailing)
 }

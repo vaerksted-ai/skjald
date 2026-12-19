@@ -144,7 +144,7 @@ struct CloudPage: View {
         Button { router.push(.settingsPage(SettingsPageKey.signIn.rawValue)) } label: {
             Text("Sign in or create account").font(Theme.body(15, weight: .semibold)).foregroundStyle(Color.white)
                 .padding(.horizontal, 22).frame(minHeight: 44)
-                .background(Capsule().fill(Theme.sunset))
+                .background(Capsule().fill(Theme.sunsetDeep))
         }
         .settingsPress()
         .padding(.top, 6)
@@ -164,7 +164,7 @@ struct CloudPage: View {
         Button { router.presentedSheet = .paywall } label: {
             Text("See plans").font(Theme.body(15, weight: .semibold)).foregroundStyle(Color.white)
                 .padding(.horizontal, 22).frame(minHeight: 44)
-                .background(Capsule().fill(Theme.sunset))
+                .background(Capsule().fill(Theme.sunsetDeep))
         }
         .settingsPress()
         .padding(.top, 6)
@@ -269,7 +269,7 @@ struct CloudPage: View {
                         .font(Theme.body(15, weight: .semibold))
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 22).frame(height: 44)
-                        .background(Capsule().fill(Theme.sunset))
+                        .background(Capsule().fill(Theme.sunsetDeep))
                 }
                 .disabled(busy || serviceURL.trimmingCharacters(in: .whitespaces).isEmpty || key.isEmpty)
                 .opacity(busy || key.isEmpty ? 0.5 : 1)
