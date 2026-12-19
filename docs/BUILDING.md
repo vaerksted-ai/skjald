@@ -343,7 +343,7 @@ The application will be built with Metal GPU acceleration automatically.
 > if you want to drive `tauri` directly.
 
 Build output lands in the **workspace root** `target/` (not `frontend/src-tauri/target/`):
-`target/release/bundle/macos/skjald.app` and `target/release/bundle/dmg/*.dmg`.
+`target/release/bundle/macos/Skjald.app` and `target/release/bundle/dmg/*.dmg`.
 
 ### Expected warnings at the end of a local build
 
