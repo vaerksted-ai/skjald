@@ -685,6 +685,9 @@ pub async fn start_job(
         return Ok(true);
     }
     pending::begin(&pool, meeting_id, &audio_path.to_string_lossy()).await.map_err(|e| format!("Could not start the job: {e}"))?;
+    // The audio goes up from here on. The mark is written before the service answers, so a failed or
+    // cancelled upload still tells the Session tag that Cloud had a hand in the meeting.
+    super::processing::mark_cloud_upload_started(&pool, meeting_id).await;
 
     let env = env.clone();
     let meeting_id = meeting_id.to_string();
@@ -742,6 +745,9 @@ pub async fn start_retranscribe(
     SummaryProcessesRepository::create_or_reset_process(&pool, meeting_id, started_at)
         .await
         .map_err(|e| format!("Could not start the outcome: {e}"))?;
+    // The whole recording goes up from here on, and it keeps no `cloud_jobs` row: the mark is what
+    // tells the Session tag that Cloud had a hand in the meeting if this run fails.
+    super::processing::mark_cloud_upload_started(&pool, meeting_id).await;
 
     let env = env.clone();
     let meeting_id = meeting_id.to_string();
