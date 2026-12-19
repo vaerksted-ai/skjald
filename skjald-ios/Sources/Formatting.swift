@@ -63,9 +63,14 @@ func deviceWordNow() -> String {
 }
 
 extension Error {
-    /// The plain line to show a person for a failure. The core's message is engine text, so only its cause is said
-    /// ("the phone ran out of memory"); the engine's own words stay in Settings > Diagnostics (`technicalText`).
-    var skjaldText: String { FailureText.clause(technicalText) }
+    /// The sentence to show a person for a failure. The core's message is engine text, so a core failure says its
+    /// cause instead ("the phone ran out of memory"); the engine's own words stay in Settings > Diagnostics
+    /// (`technicalText`). The app's own errors already say what a person can do ("A call is in progress on this
+    /// phone. Skjald can't record while the call has the microphone."), so their sentence is kept as it is.
+    var skjaldText: String {
+        if let e = self as? SkjaldError, case .Failed = e { return FailureText.clause(technicalText) }
+        return technicalText
+    }
 
     /// The engine's own words, for Settings > Diagnostics. UniFFI's generated `SkjaldError.errorDescription` is the
     /// debug reflection ("Skjald_Native.SkjaldError.Failed(message: ...)"), so the message inside is used instead.
