@@ -752,8 +752,8 @@ enum ProcessingRules {
 // MARK: - A failure said plainly
 
 /// The line a person reads when something failed. The core's own message is engine text ("Unable to create
-/// the llama context", "Could not reach Skjald Cloud"), useful in Settings > Diagnostics, where the core
-/// already logs it, never on screen. Matched for the causes a person can do something about, like
+/// the llama context", "Could not reach Skjald Cloud"): it belongs in Settings > Diagnostics, where the caller
+/// that has it adds a line, and never on screen. Matched for the causes a person can do something about, like
 /// `ProcessingRules.unfinishedBody`; anything else is one plain line.
 enum FailureText {
     enum Kind { case memory, network, model, disk, other }
