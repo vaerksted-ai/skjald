@@ -13,6 +13,8 @@ final class MicrophoneCapture {
         case permissionDenied
         case noInput
         case converter
+        /// The chosen microphone left the session (a USB or Bluetooth input unplugged or turned off).
+        case inputGone
         /// The audio session would not activate (`AudioSessionActivation`): a call, another app, or
         /// the app not being on screen. `code` is what iOS said, for the diagnostics.
         case sessionUnavailable(AudioSessionActivation.Decision, code: Int)
@@ -22,9 +24,30 @@ final class MicrophoneCapture {
             case .permissionDenied: return "Microphone access is off. Turn it on for Skjald in Settings."
             case .noInput: return "There is no microphone to record from."
             case .converter: return "The microphone's format could not be read."
+            case .inputGone: return "That microphone is not connected any more."
             case .sessionUnavailable(let decision, _):
                 return AudioSessionActivation.message(decision, device: deviceWordNow())
             }
+        }
+    }
+
+    /// One microphone the session offers, so the screen can list them without holding a port.
+    struct Input: Identifiable, Equatable {
+        let uid: String
+        let name: String
+        let portType: String
+        var id: String { uid }
+        /// "Built-in", "USB", "Bluetooth": the menu's second line.
+        var kindLabel: String { CaptureInputRules.kind(portType: portType).label }
+
+        init(uid: String, name: String, portType: String) {
+            self.uid = uid
+            self.name = name
+            self.portType = portType
+        }
+
+        init(_ port: AVAudioSessionPortDescription) {
+            self.init(uid: port.uid, name: port.portName, portType: port.portType.rawValue)
         }
     }
 
@@ -37,6 +60,9 @@ final class MicrophoneCapture {
     var onSamples: (([Float]) -> Void)?
     /// A call, Siri or another app took the microphone, or gave it back.
     var onInterruption: ((Interruption) -> Void)?
+    /// The buffer's peak, 0 to 1, at most once every `meteringInterval` (and 0 when the capture pauses
+    /// or stops). The screen draws the level meter from it.
+    var onPeak: ((Float) -> Void)?
     /// The route changed (a headset or Bluetooth device came or went): the capture has already
     /// carried on if it could.
     var onRouteChange: (() -> Void)?
@@ -45,6 +71,9 @@ final class MicrophoneCapture {
     var onStall: ((Bool) -> Void)?
 
     static let sampleRate = 16_000.0
+    /// How often the level meter is fed. 10 a second is smooth and free: the work is one pass over the
+    /// converted buffer, on the audio thread.
+    static let meteringInterval: TimeInterval = 0.1
     /// Without samples for this long the engine is started again, and again every this many seconds.
     static let stallAfter: TimeInterval = 3
     /// Without samples for this long, with the engine started again at least once, the screen is told.
@@ -55,6 +84,11 @@ final class MicrophoneCapture {
     private var running = false
     private var paused = false
     private var observers: [NSObjectProtocol] = []
+    /// The input the person chose, by port uid; nil means the system's route. It is applied again
+    /// whenever the session is configured, since a call or a route change drops the preference.
+    private var preferredInputUID: String?
+    /// The audio thread only.
+    private var lastPeakAt: TimeInterval = 0
 
     // The no-samples watchdog. `lastSampleAt` moves on every converted buffer (the audio thread), so it has a lock.
     private let health = NSLock()
@@ -78,18 +112,80 @@ final class MicrophoneCapture {
 
     /// Play-and-record so a call or a notification sound does not fight the session, Bluetooth
     /// headsets can be the microphone, and the speaker (not the earpiece) is the default output.
+    /// The mode is `measurement`: this app records a room, not a voice call, so the system's
+    /// voice-processing chain (which tunes for a phone held to the ear) stays out of the take.
     /// The `audio` background mode (Info.plist) keeps the capture alive with the screen locked.
     @MainActor
     private func configureSession() async throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .defaultToSpeaker])
+        let room = CaptureInputRules.room
+        try session.setCategory(
+            AVAudioSession.Category(rawValue: room.category),
+            mode: AVAudioSession.Mode(rawValue: room.mode),
+            options: [.allowBluetooth, .defaultToSpeaker]
+        )
         try await Self.activate(session)
+        preferInput()
     }
 
-    /// Reactivates the session iOS left inactive after an interruption.
+    /// The chosen microphone, else the first room microphone the session offers. `playAndRecord` can
+    /// leave the receiver as the input after a call; that one can never hear a table.
+    @MainActor
+    private func preferInput() {
+        let session = AVAudioSession.sharedInstance()
+        let ports = session.availableInputs ?? []
+        if let uid = preferredInputUID, let port = ports.first(where: { $0.uid == uid }) {
+            try? session.setPreferredInput(port)
+            return
+        }
+        let index = CaptureInputRules.preferredIndex(
+            current: session.currentRoute.inputs.first?.portType.rawValue,
+            available: ports.map { $0.portType.rawValue }
+        )
+        if let index { try? session.setPreferredInput(ports[index]) }
+    }
+
+    /// Every microphone the session offers now (built in, USB, Bluetooth, wired).
+    @MainActor
+    static func availableInputs() -> [Input] {
+        (AVAudioSession.sharedInstance().availableInputs ?? []).map { Input($0) }
+    }
+
+    /// The microphone the take is actually reading, after the session's own routing.
+    @MainActor
+    static func currentInput() -> Input? {
+        AVAudioSession.sharedInstance().currentRoute.inputs.first.map { Input($0) }
+    }
+
+    /// Chooses the microphone for this take and the ones after it; nil goes back to the system's route.
+    @MainActor
+    func selectInput(uid: String?) throws {
+        let session = AVAudioSession.sharedInstance()
+        guard let uid else {
+            try? session.setPreferredInput(nil)
+            preferredInputUID = nil
+            return
+        }
+        guard let port = session.availableInputs?.first(where: { $0.uid == uid }) else {
+            throw CaptureError.inputGone
+        }
+        try session.setPreferredInput(port)
+        preferredInputUID = uid
+    }
+
+    /// Picks the new input up while a take runs: the engine is built again on it, the way a route
+    /// change is handled.
+    @MainActor
+    func applyInputChange() {
+        guard running, !paused else { return }
+        restartEngine("the microphone changed")
+    }
+
+    /// Reactivates the session iOS left inactive after an interruption and keeps the chosen microphone.
     @MainActor
     func reactivate() async throws {
         try await Self.activate(AVAudioSession.sharedInstance())
+        preferInput()
     }
 
     /// `setActive(true)`, with "Session activation failed" turned into what a person can act on.
@@ -147,6 +243,7 @@ final class MicrophoneCapture {
         paused = true
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        publishPeak(0)
     }
 
     @MainActor
@@ -166,6 +263,7 @@ final class MicrophoneCapture {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        publishPeak(0)
     }
 
     private func startEngine() throws {
@@ -202,8 +300,27 @@ final class MicrophoneCapture {
         }
         guard error == nil, out.frameLength > 0, let channel = out.floatChannelData?[0] else { return }
         noteSample()
+        notePeak(channel, count: Int(out.frameLength))
         let samples = Array(UnsafeBufferPointer(start: channel, count: Int(out.frameLength)))
         queue.async { [weak self] in self?.onSamples?(samples) }
+    }
+
+    /// The buffer's peak for the level meter, throttled to `meteringInterval`. Runs on the audio
+    /// thread: no locks, no allocation, and the hop to the screen is the only cost.
+    private func notePeak(_ samples: UnsafePointer<Float>, count: Int) {
+        let now = Date().timeIntervalSinceReferenceDate
+        guard now - lastPeakAt >= Self.meteringInterval else { return }
+        lastPeakAt = now
+        var peak: Float = 0
+        for i in 0..<count {
+            let value = abs(samples[i])
+            if value > peak { peak = value }
+        }
+        publishPeak(peak)
+    }
+
+    private func publishPeak(_ peak: Float) {
+        DispatchQueue.main.async { [weak self] in self?.onPeak?(peak) }
     }
 
     // MARK: No-samples watchdog

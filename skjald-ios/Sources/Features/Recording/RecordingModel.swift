@@ -128,6 +128,13 @@ final class RecordingModel: ObservableObject {
     /// The speech engine being loaded before the take can start ("hviske", "parakeet"), shown on the "Getting ready" screen.
     @Published private(set) var startingEngine: String?
     @Published private(set) var playbackNotice: String?
+    /// The microphones the session offers now (built in, USB, Bluetooth), and the one it is reading.
+    @Published private(set) var inputOptions: [MicrophoneCapture.Input] = []
+    @Published private(set) var currentInput: MicrophoneCapture.Input?
+    /// The microphone the person chose, by port uid; nil is the system's route.
+    @Published private(set) var preferredInputUID: String?
+    /// The last buffer's peak, 0 to 1, for the level meter.
+    @Published private(set) var micPeak: Float = 0
     @Published private(set) var freeBytes: UInt64?
     @Published private(set) var dismissedNotices: Set<RecordingNoticeKind> = []
     /// Transcription errors since the last line was read; the core's `transcription-error` events.
@@ -293,10 +300,15 @@ final class RecordingModel: ObservableObject {
 
             capture.onSamples = { [weak core] samples in core?.recordingPushAudio(samples: samples) }
             capture.onInterruption = { [weak self] event in Task { @MainActor in self?.handle(event) } }
-            capture.onRouteChange = { [weak self] in Task { @MainActor in self?.refreshPlaybackNotice() } }
+            capture.onRouteChange = { [weak self] in Task { @MainActor in
+                self?.refreshPlaybackNotice()
+                self?.refreshInputs()
+            } }
             capture.onStall = { [weak self] stalled in Task { @MainActor in self?.microphoneStalled(stalled) } }
+            capture.onPeak = { [weak self] peak in Task { @MainActor in self?.micPeak = peak } }
             do {
                 try await capture.start()
+                refreshInputs()
             } catch {
                 core.recordingDiscard()
                 _ = try? await core.recordingStop()
@@ -362,6 +374,7 @@ final class RecordingModel: ObservableObject {
         clockAt = Date()
         interruptionWallStart = nil
         recentConfidences = []
+        micPeak = 0
     }
 
     private func teardown() {
@@ -375,6 +388,8 @@ final class RecordingModel: ObservableObject {
         capture.onInterruption = nil
         capture.onRouteChange = nil
         capture.onStall = nil
+        capture.onPeak = nil
+        micPeak = 0
     }
 
     /// The Bluetooth notice follows the route: it appears when a Bluetooth device takes the output
@@ -384,6 +399,26 @@ final class RecordingModel: ObservableObject {
         playbackNotice = MicrophoneCapture.playbackIsBluetooth
             ? "Playing through Bluetooth. Review this recording on speakers or wired headphones."
             : nil
+    }
+
+    /// The room microphones the session offers now (a USB or Bluetooth one can come and go) and the
+    /// one the take is reading, so the menu shows what the recording really uses.
+    private func refreshInputs() {
+        inputOptions = MicrophoneCapture.availableInputs()
+            .filter { CaptureInputRules.isRoomInput(portType: $0.portType) }
+        currentInput = MicrophoneCapture.currentInput()
+    }
+
+    /// The person chose a microphone for this take; nil goes back to the system's route.
+    func chooseInput(_ uid: String?) {
+        do {
+            try capture.selectInput(uid: uid)
+            preferredInputUID = uid
+            capture.applyInputChange()
+        } catch {
+            diagNote(category: "recording", message: "could not select the microphone: \(error)")
+        }
+        refreshInputs()
     }
 
     // MARK: Observing the core

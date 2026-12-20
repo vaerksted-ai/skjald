@@ -77,6 +77,7 @@ private struct RecordingFace: View {
     @State private var poweredOn = false
     @State private var scanned = false
     @State private var languageMenuOpen = false
+    @State private var micMenuOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -135,6 +136,10 @@ private struct RecordingFace: View {
                     languageMenu
                         .zIndex(40)
                 }
+                if micMenuOpen {
+                    micMenu
+                        .zIndex(40)
+                }
             }
             // `animate-crt`: the ground powers on like a CRT, a line opening to the full screen.
             .scaleEffect(x: poweredOn ? 1 : 1.08, y: poweredOn ? 1 : 0.006)
@@ -190,7 +195,26 @@ private struct RecordingFace: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                withAnimation(.easeOut(duration: 0.25)) { languageMenuOpen.toggle() }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    micMenuOpen.toggle()
+                    languageMenuOpen = false
+                }
+            } label: {
+                Image(systemName: "mic")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(Capsule().fill(RecordingTokens.onSunset.opacity(0.14)))
+                    .overlay(Capsule().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Microphone")
+            .accessibilityValue(model.currentInput?.name ?? "")
+            Button {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    languageMenuOpen.toggle()
+                    micMenuOpen = false
+                }
             } label: {
                 HStack(spacing: 6) {
                     // One line, as the prototype: "DA · EN · ON DEVICE".
@@ -311,22 +335,94 @@ private struct RecordingFace: View {
         }
     }
 
+    /// The room's microphone: built in, a USB one, a Bluetooth one. "Automatic" is the system's route,
+    /// which is today's behaviour; choosing one keeps the receiver out of a room recording.
+    private var micMenu: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeOut(duration: 0.25)) { micMenuOpen = false } }
+                .accessibilityLabel("Close the microphone menu")
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Microphone")
+                    .font(Theme.body(14, weight: .bold))
+                    .padding(.horizontal, 10)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+                micRow(uid: nil, name: "Automatic", detail: "Let the \(RecordingDevice.now) choose")
+                ForEach(model.inputOptions) { input in
+                    micRow(uid: input.uid, name: input.name, detail: input.kindLabel)
+                }
+                if model.inputOptions.isEmpty {
+                    Text("No microphone is available.")
+                        .font(Theme.body(12.5))
+                        .foregroundStyle(Theme.lede)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                }
+            }
+            .padding(10)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(width: 280)
+            .foregroundStyle(Theme.foreground)
+            .recordingGlassSheet(RoundedRectangle(cornerRadius: 20))
+            .shadow(color: .black.opacity(0.4), radius: 25, y: 20)
+            .padding(.trailing, 20)
+            .padding(.top, 64)
+            .transition(.opacity.combined(with: .offset(y: 14)))
+            .accessibilityLabel("Microphone")
+        }
+    }
+
+    private func micRow(uid: String?, name: String, detail: String) -> some View {
+        let on = model.preferredInputUID == uid
+        return Button {
+            model.chooseInput(uid)
+            withAnimation(.easeOut(duration: 0.25)) { micMenuOpen = false }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(Theme.body(15, weight: .semibold))
+                        .foregroundStyle(Theme.foreground)
+                    Text(detail)
+                        .font(Theme.body(12.5))
+                        .foregroundStyle(Theme.lede)
+                }
+                Spacer(minLength: 0)
+                if on {
+                    Text("On").font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.cyan)
+                }
+            }
+            .padding(10)
+            .frame(minHeight: 44)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12).fill(on ? RecordingTokens.segOn : .clear))
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
     // MARK: Counter, wave, line, hint
 
     private func centre(seconds: Double) -> some View {
         let clock = RecordingClock.format(seconds)
         let line = model.isPaused ? "" : model.latestLine
         return VStack(spacing: 34) {
-            Text(clock)
-                .shadow(color: .white.opacity(0.45), radius: 11)
-            .font(Theme.mono(88, scales: false))   // the timer is a graphic: fixed
-            .monospacedDigit()
-            .tracking(-0.05 * 88)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Recorded \(RecordingClock.spoken(seconds))")
-            .accessibilityAddTraits(.updatesFrequently)
+            VStack(spacing: 12) {
+                Text(clock)
+                    .shadow(color: .white.opacity(0.45), radius: 11)
+                    .font(Theme.mono(88, scales: false))   // the timer is a graphic: fixed
+                    .monospacedDigit()
+                    .tracking(-0.05 * 88)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Recorded \(RecordingClock.spoken(seconds))")
+                    .accessibilityAddTraits(.updatesFrequently)
+
+                micMeter
+            }
 
             MarkerWave(
                 running: model.isLive && !model.isPaused,
@@ -363,6 +459,25 @@ private struct RecordingFace: View {
         }
         .padding(.horizontal, 28)
         .frame(maxHeight: .infinity)
+    }
+
+    /// The room's level: near the foot in a quiet room, at the top when the room clips. It is fed
+    /// from the first buffer, so both show in the first second.
+    private var micMeter: some View {
+        let fill = CaptureInputRules.meterFill(peak: model.micPeak)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(RecordingTokens.onSunset.opacity(0.22))
+                Capsule()
+                    .fill(RecordingTokens.onSunset)
+                    .frame(width: max(0, geo.size.width * fill))
+            }
+        }
+        .frame(width: 132, height: 3)
+        .animation(.linear(duration: 0.1), value: fill)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Microphone level")
+        .accessibilityValue("\(Int((fill * 100).rounded())) percent")
     }
 
     // MARK: Notices
