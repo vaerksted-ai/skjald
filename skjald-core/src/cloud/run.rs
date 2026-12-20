@@ -125,6 +125,7 @@ pub async fn transcribe_in_cloud_with(
         markers_ms,
         source: device_source(from_watch).to_string(),
         summary_language,
+        speaker_count: None,
     };
     let result = run_to_completion(
         processor,

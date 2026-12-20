@@ -1062,6 +1062,8 @@ pub async fn api_save_transcript<R: Runtime>(
     // by the frontend. Only a cloud job uses it: it goes up with the audio so the outcome is
     // written in it. None lets the model follow the transcript.
     summary_language: Option<String>,
+    // How many people the person said were in the room. None lets diarization work it out.
+    expected_speaker_count: Option<i64>,
 ) -> Result<serde_json::Value, String> {
     log_info!(
         "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, platform: {:?}, started_at: {:?}, ended_at: {:?}, auth_token: {}",
@@ -1119,6 +1121,7 @@ pub async fn api_save_transcript<R: Runtime>(
         platform.clone(),
         started_at.clone(),
         ended_at.clone(),
+        expected_speaker_count,
     )
     .await
     {

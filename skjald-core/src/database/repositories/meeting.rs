@@ -74,7 +74,7 @@ impl MeetingsRepository {
 
         // Get meeting details
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag, expected_speaker_count FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(&mut *transaction)
                 .await?;
@@ -159,7 +159,7 @@ impl MeetingsRepository {
             .await?;
 
         let meetings = sqlx::query_as::<_, MeetingModel>(
-            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag, expected_speaker_count FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
         )
         .bind(limit)
         .bind(offset)
@@ -181,7 +181,7 @@ impl MeetingsRepository {
         }
 
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag, expected_speaker_count FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(pool)
                 .await?;

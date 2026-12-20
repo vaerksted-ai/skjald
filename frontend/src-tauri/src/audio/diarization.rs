@@ -12,8 +12,8 @@ use super::voiceprint;
 // The pure rules (matching a voice, merging over-segmented clusters, assigning lines, naming new
 // voices) moved to skjald-core, where the native app shares them.
 pub use skjald_core::engines::diarization::{
-    absorb_sliver_clusters, assign_speakers_to_transcripts, find_best_voice_match, label_and_persist_clusters,
-    merge_similar_clusters, INTRA_MEETING_MERGE_THRESHOLD,
+    absorb_sliver_clusters, assign_speakers_to_transcripts, clustering_num_clusters, find_best_voice_match,
+    label_and_persist_clusters, merge_similar_clusters, INTRA_MEETING_MERGE_THRESHOLD,
 };
 use crate::database::models::Transcript;
 use crate::database::repositories::meeting::MeetingsRepository;
@@ -428,6 +428,7 @@ async fn run_offline_clustering(
     seg_model_path: &Path,
     embed_model_path: &Path,
     meeting_id: &str,
+    num_clusters: i32,
 ) -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
     let seg_model_path_str = seg_model_path.to_string_lossy().into_owned();
     let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
@@ -448,7 +449,7 @@ async fn run_offline_clustering(
                     ..Default::default()
                 },
                 clustering: FastClusteringConfig {
-                    num_clusters: -1,
+                    num_clusters,
                     threshold: 0.5,
                 },
                 ..Default::default()
@@ -578,6 +579,12 @@ async fn run_diarization_inner<R: Runtime>(
         .ok_or_else(|| anyhow!("Meeting {} has no folder_path", meeting_id))?;
     let folder_path = PathBuf::from(folder_path);
 
+    // How many voices the person expects. None keeps the old behaviour: the library works it out.
+    let num_clusters = clustering_num_clusters(meeting.expected_speaker_count);
+    // The online path splits the call on its own and labels the local person "Me" separately, so the
+    // call can hold at most one fewer voice than the number chosen for the room.
+    let call_num_clusters = if num_clusters > 0 { (num_clusters - 1).max(1) } else { -1 };
+
     let (seg_model_path, embed_model_path) = ensure_diarization_models(app, meeting_id).await?;
 
     // Only enrolled (previously-named) speakers are matching candidates; if none
@@ -637,6 +644,7 @@ async fn run_diarization_inner<R: Runtime>(
             &seg_model_path,
             &embed_model_path,
             meeting_id,
+            call_num_clusters,
         )
         .await
         {
@@ -706,6 +714,7 @@ async fn run_diarization_inner<R: Runtime>(
             &seg_model_path,
             &embed_model_path,
             meeting_id,
+            num_clusters,
         )
         .await?;
 

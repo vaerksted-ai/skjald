@@ -76,7 +76,10 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
   `MIN_CLIENT_VERSIONS` (JSON `{"ios":"0.4.2","macos":"0.4.2"}`) -> `426 {error, code:"upgrade_required", minVersion, platform}`. A missing header is accepted (old tools) unless `REQUIRE_CLIENT_HEADER=1`.
 
 ## Diarization (in the service, same models as the app)
-- The job metadata gains `diarize` (boolean, default true). The worker runs sherpa-onnx offline speaker diarization over the whole audio, in parallel with transcription,
+- The job metadata gains `diarize` (boolean, default true). It also accepts `speakerCount` (positive integer, optional): how many people
+  the person said were in the room. It is a **cap after the cross-window merge, never a target**: past it the least-spoken voices fold into the
+  nearest kept one, so a window where only two people spoke still comes back with two. Absent means the service works the number out as before.
+  The worker runs sherpa-onnx offline speaker diarization over the whole audio, in parallel with transcription,
   with **the same models the app uses** (pyannote segmentation 3.0 + NeMo `nemo_en_titanet_small` embeddings, see frontend/src-tauri/src/audio/diarization.rs for URLs and thresholds)
   so that embeddings are comparable with the voice prints stored on the device. `DIARIZE_CONCURRENCY` (default 1).
 - Result: `transcript[].speaker` is `"S1"`, `"S2"`... (or `null` if diarization failed or was off: the job still succeeds), and

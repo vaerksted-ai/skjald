@@ -128,8 +128,16 @@ export function mergeSimilarClusters(segments: RawSegment[], emb: Map<number, nu
   return { segments: segments.map((s) => ({ ...s, speaker: remap.get(s.speaker) ?? s.speaker })), emb: merged };
 }
 
-/** Port of absorb_sliver_clusters. */
-export function absorbSliverClusters(segments: RawSegment[], emb: Map<number, number[]>): { segments: RawSegment[]; emb: Map<number, number[]> } {
+/**
+ * Port of absorb_sliver_clusters. `maxSpeakers` is the person's count when they gave one: past it the
+ * least-spoken clusters fold into the nearest kept one, so the count is a cap rather than a target.
+ * Clamped to the app's own ceiling, since more voices than that are folded away anyway.
+ */
+export function absorbSliverClusters(
+  segments: RawSegment[],
+  emb: Map<number, number[]>,
+  maxSpeakers = MAX_SPEAKERS,
+): { segments: RawSegment[]; emb: Map<number, number[]> } {
   const dur = new Map<number, number>();
   for (const s of segments) dur.set(s.speaker, (dur.get(s.speaker) ?? 0) + Math.max(0, s.end - s.start));
   if (dur.size < 2) return { segments, emb };
@@ -137,7 +145,8 @@ export function absorbSliverClusters(segments: RawSegment[], emb: Map<number, nu
   if (total <= 0) return { segments, emb };
   // Past the cap, least speech first out (ties to the lower id, so the result is stable).
   const ranked = [...dur].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-  const overCap = new Set(ranked.slice(MAX_SPEAKERS).map(([c]) => c));
+  const cap = Math.max(1, Math.min(maxSpeakers, MAX_SPEAKERS));
+  const overCap = new Set(ranked.slice(cap).map(([c]) => c));
   const isSliver = (d: number) => d < SLIVER_MAX_SECONDS || (d < SLIVER_TAIL_SECONDS && d / total < SLIVER_MAX_SHARE);
   const folds = (c: number, d: number) => isSliver(d) || overCap.has(c);
   const majors = [...dur].filter(([c, d]) => !folds(c, d)).map(([c]) => c);
@@ -226,12 +235,16 @@ export function clusterEmbeddings(
  * sliver steps, then ids S1, S2... by first appearance. Embeddings in the output are L2-normalised;
  * the merge and sliver steps use the raw ones, like the app. A speaker with no embedding gets `[]`.
  */
-export function finishResult(segs: RawSegment[], embeddings: Map<number, number[]>): { turns: Turn[]; speakers: Speaker[] } {
+export function finishResult(
+  segs: RawSegment[],
+  embeddings: Map<number, number[]>,
+  maxSpeakers = MAX_SPEAKERS,
+): { turns: Turn[]; speakers: Speaker[] } {
   if (!segs.length) return { turns: [], speakers: [] };
   let emb = embeddings;
   let cur: RawSegment[] = segs;
   ({ segments: cur, emb } = mergeSimilarClusters(cur, emb));
-  ({ segments: cur, emb } = absorbSliverClusters(cur, emb));
+  ({ segments: cur, emb } = absorbSliverClusters(cur, emb, maxSpeakers));
 
   const ids = new Map<number, string>();
   for (const c of firstAppearance(cur)) ids.set(c, `S${ids.size + 1}`);
@@ -257,9 +270,10 @@ export function buildResult(
   samples: Float32Array,
   embedder: Embedder,
   maxEmbedSeconds = 600,
+  maxSpeakers = MAX_SPEAKERS,
 ): { turns: Turn[]; speakers: Speaker[] } {
   const segs = raw.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
-  return finishResult(segs, clusterEmbeddings(segs, samples, embedder, maxEmbedSeconds));
+  return finishResult(segs, clusterEmbeddings(segs, samples, embedder, maxEmbedSeconds), maxSpeakers);
 }
 
 /** Cluster ids are per window in sherpa-onnx; this keeps two windows' clusters apart. */
