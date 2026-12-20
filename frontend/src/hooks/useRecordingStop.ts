@@ -9,6 +9,7 @@ import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
 import { recordingSession } from '@/lib/recordingSession';
+import { readExpectedSpeakerCount, writeExpectedSpeakerCount } from '@/lib/expectedSpeakerCount';
 import { consentService } from '@/services/consentService';
 import { createSingleFlight } from '@/lib/singleFlight';
 import {
@@ -298,6 +299,8 @@ export function useRecordingStop(
         const savedPlatform = sessionStorage.getItem('last_recording_platform');
         const savedStartedAt = sessionStorage.getItem('last_recording_started_at');
         const savedEndedAt = sessionStorage.getItem('last_recording_ended_at');
+        // How many people the person said were in the room; cleared with the rest once the take is saved.
+        const expectedSpeakerCount = readExpectedSpeakerCount();
 
         console.log('💾 Saving COMPLETE transcripts to database...', {
           transcript_count: freshTranscripts.length,
@@ -327,7 +330,8 @@ export function useRecordingStop(
             savedPlatform,
             savedStartedAt,
             savedEndedAt,
-            takeSummaryLanguage
+            takeSummaryLanguage,
+            expectedSpeakerCount
           );
 
           const meetingId = responseData.meeting_id;
@@ -413,6 +417,8 @@ export function useRecordingStop(
           sessionStorage.removeItem('last_recording_meeting_name');
           sessionStorage.removeItem('last_recording_started_at');
           sessionStorage.removeItem('last_recording_ended_at');
+          // The next take starts at auto unless the person picks a number again.
+          writeExpectedSpeakerCount(null);
           sessionStorage.removeItem('last_recording_platform');
           // Clean up IndexedDB meeting ID (redundant with markMeetingAsSaved cleanup, but ensures cleanup)
           sessionStorage.removeItem('indexeddb_current_meeting_id');

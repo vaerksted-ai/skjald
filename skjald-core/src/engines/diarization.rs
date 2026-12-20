@@ -302,6 +302,16 @@ const SLIVER_TAIL_SECONDS: f32 = 45.0;
 /// sliver rule alone cannot catch clusters that are short only next to two hours.
 pub const MAX_SPEAKERS: usize = 10;
 
+/// The target count handed to sherpa-onnx's clustering. The person's number when they gave one,
+/// else `-1`, which tells the library to work the number out from the audio. A number above
+/// [`MAX_SPEAKERS`] is lowered to it, because the sliver step folds the rest away anyway.
+pub fn clustering_num_clusters(expected: Option<i64>) -> i32 {
+    match expected {
+        Some(n) if n > 0 => n.min(MAX_SPEAKERS as i64) as i32,
+        _ => -1,
+    }
+}
+
 /// Folds sliver clusters (see `SLIVER_MAX_SECONDS`) into a real speaker: the
 /// most similar one by embedding when the sliver has one, else the one whose
 /// speech is nearest in time. Does nothing if no cluster is substantial, so a
@@ -652,7 +662,14 @@ async fn run_inner(host: &dyn Host, pool: &SqlitePool, meeting_id: &str) -> Resu
     info!("Decoded {} samples for diarization on meeting {}", samples.len(), meeting_id);
 
     emit_progress(host, meeting_id, "diarizing", 30, "Identifying speakers...");
-    let (segments, embeddings) = diarize_samples(samples, seg_model, embed_model, meeting_id.to_string()).await?;
+    let (segments, embeddings) = diarize_samples(
+        samples,
+        seg_model,
+        embed_model,
+        meeting_id.to_string(),
+        clustering_num_clusters(meeting.expected_speaker_count),
+    )
+    .await?;
 
     emit_progress(host, meeting_id, "labeling", 70, "Labeling speakers...");
     let remember = crate::settings::store::remember_voices(&host.app_data_dir());
@@ -742,6 +759,7 @@ mod offline {
         seg_model_path: PathBuf,
         embed_model_path: PathBuf,
         meeting_id: String,
+        num_clusters: i32,
     ) -> Result<(Vec<Segment>, HashMap<i32, Vec<f32>>)> {
         tokio::task::spawn_blocking(move || -> Result<(Vec<Segment>, HashMap<i32, Vec<f32>>)> {
             let config = OfflineSpeakerDiarizationConfig {
@@ -750,7 +768,7 @@ mod offline {
                     ..Default::default()
                 },
                 embedding: SpeakerEmbeddingExtractorConfig { model: Some(embed_model_path.to_string_lossy().into_owned()), ..Default::default() },
-                clustering: FastClusteringConfig { num_clusters: -1, threshold: 0.5 },
+                clustering: FastClusteringConfig { num_clusters, threshold: 0.5 },
                 ..Default::default()
             };
 
@@ -830,6 +848,14 @@ pub fn spawn_after_save(host: std::sync::Arc<dyn Host>, pool: SqlitePool, meetin
 mod tests {
     use super::*;
     use crate::test_support::test_pool;
+
+    #[test]
+    fn the_persons_count_is_used_and_auto_stays_auto() {
+        assert_eq!(clustering_num_clusters(Some(6)), 6);
+        assert_eq!(clustering_num_clusters(None), -1, "auto still lets the library work it out");
+        assert_eq!(clustering_num_clusters(Some(0)), -1, "0 is not a count");
+        assert_eq!(clustering_num_clusters(Some(40)), MAX_SPEAKERS as i32, "above the cap the number is lowered");
+    }
 
     #[test]
     fn test_assign_speakers_max_overlap() {

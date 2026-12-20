@@ -374,6 +374,7 @@ async fn import_audio_into(
                 summary_language: None,
                 vocabulary: Vec::new(),
                 markers_ms: Vec::new(),
+                speaker_count: None,
             };
             let out = crate::cloud::jobs::run_job(
                 processor,

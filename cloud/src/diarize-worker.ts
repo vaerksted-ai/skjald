@@ -37,7 +37,9 @@ function decode(audioPath: string, startSeconds: number, seconds: number): Promi
 }
 
 async function main() {
-  const [audioPath, modelsDir, maxSeconds, maxEmbedSeconds] = process.argv.slice(2) as [string, string, string, string];
+  const [audioPath, modelsDir, maxSeconds, maxEmbedSeconds, speakerCap] = process.argv.slice(2) as [string, string, string, string, string];
+  // The person's count, when they gave one: a cap on the voices kept, never a target. 0 is auto.
+  const maxSpeakers = Number(speakerCap) > 0 ? Number(speakerCap) : undefined;
   const segModel = path.join(modelsDir, "sherpa-onnx-pyannote-segmentation-3-0", "model.onnx");
   const embModel = path.join(modelsDir, "nemo_en_titanet_small.onnx");
   const threads = Number(process.env.DIARIZE_THREADS || 1);
@@ -80,7 +82,7 @@ async function main() {
     segments.push(...window);
   }
   segments.sort((a, b) => a.start - b.start);
-  process.stdout.write(JSON.stringify({ ...finishResult(segments, embeddings), audioSeconds }));
+  process.stdout.write(JSON.stringify({ ...finishResult(segments, embeddings, maxSpeakers), audioSeconds }));
 }
 
 main().then(
