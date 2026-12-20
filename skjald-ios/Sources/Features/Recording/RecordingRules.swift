@@ -40,8 +40,10 @@ enum RecordingClock {
 // MARK: - The recording face
 
 enum RecordingFaceRules {
-    /// The status pill, top-left.
-    static func statusLabel(paused: Bool, interrupted: Bool) -> String {
+    /// The status pill, top-left. Before the take it says what the screen is: the microphone is
+    /// armed and its level runs, and nothing is recorded yet.
+    static func statusLabel(paused: Bool, interrupted: Bool, checking: Bool = false) -> String {
+        if checking { return "Room check" }
         if interrupted { return "Paused by a call" }
         return paused ? "Paused" : "Recording"
     }

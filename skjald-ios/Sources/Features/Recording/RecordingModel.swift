@@ -80,6 +80,8 @@ final class RecordingModel: ObservableObject {
 
     enum Phase: Equatable {
         case idle
+        /// The room check: the microphone is armed and its level runs, and no take exists yet.
+        case checking
         /// Permission, hold armed, core and microphone starting.
         case starting
         case live
@@ -229,12 +231,65 @@ final class RecordingModel: ObservableObject {
         )
     }
 
+    // MARK: The room check
+
+    /// Before a take: arm the microphone and run its level, so a quiet or clipped room is visible
+    /// before anything is recorded. Nothing is kept. The Record pill pushes `Route.recording` and
+    /// this runs when that screen appears.
+    func checkRoomIfNeeded() async {
+        guard phase == .idle else { return }
+        phase = .checking
+        micPeak = 0
+        do {
+            guard await MicrophoneCapture.requestPermission() else { throw MicrophoneCapture.CaptureError.permissionDenied }
+            // The screen can go away while the permission prompt or the session is showing, and the
+            // check is then over: the microphone must not stay armed behind nothing.
+            guard phase == .checking else { return }
+            capture.onPeak = { [weak self] peak in Task { @MainActor in self?.micPeak = peak } }
+            capture.onRouteChange = { [weak self] in Task { @MainActor in self?.refreshInputs() } }
+            capture.onInterruption = { [weak self] event in Task { @MainActor in self?.handleCheckInterruption(event) } }
+            try await capture.start()
+            guard phase == .checking else { stopChecking(); return }
+            refreshInputs()
+        } catch {
+            diagNote(category: "recording", message: "could not check the room: \(error)")
+            guard phase == .checking else { return }
+            errorMessage = error.skjaldText
+            stopChecking()
+        }
+    }
+
+    /// The check screen went away without a take: release the microphone.
+    func cancelCheck() {
+        guard phase == .checking else { return }
+        stopChecking()
+    }
+
+    private func stopChecking() {
+        capture.stop()
+        capture.onPeak = nil
+        capture.onRouteChange = nil
+        capture.onInterruption = nil
+        micPeak = 0
+        phase = .idle
+    }
+
+    /// A call during the check: the meter goes still with the microphone and comes back afterwards.
+    private func handleCheckInterruption(_ event: MicrophoneCapture.Interruption) {
+        guard phase == .checking else { return }
+        switch event {
+        case .began:
+            micPeak = 0
+        case .ended(let shouldResume):
+            if shouldResume { Task { try? await capture.resume() } }
+        }
+    }
+
     // MARK: Start
 
-    /// Starts a take (or leaves the one in progress alone). The Record pill pushes `Route.recording`
-    /// and this runs when that screen appears.
+    /// Starts the take from the room check (or leaves the one in progress alone).
     func beginIfNeeded() async {
-        guard phase == .idle else { return }
+        guard phase == .checking else { return }
         phase = .starting
         reset()
         // The meeting gate: one check before a take starts, in Device and Cloud mode alike. It only stops the next take;
@@ -307,7 +362,9 @@ final class RecordingModel: ObservableObject {
             capture.onStall = { [weak self] stalled in Task { @MainActor in self?.microphoneStalled(stalled) } }
             capture.onPeak = { [weak self] peak in Task { @MainActor in self?.micPeak = peak } }
             do {
-                try await capture.start()
+                // The room check already armed the microphone, on the chosen input: only the samples
+                // change hands here, so the meter runs through the start without a gap.
+                if !capture.isArmed { try await capture.start() }
                 refreshInputs()
             } catch {
                 core.recordingDiscard()

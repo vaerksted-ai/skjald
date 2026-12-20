@@ -83,6 +83,10 @@ final class MicrophoneCapture {
     private let queue = DispatchQueue(label: "skjald.microphone", qos: .userInitiated)
     private var running = false
     private var paused = false
+
+    /// The engine is on the input and the meter is fed. True during the room check too, where no
+    /// take exists yet and the samples go nowhere.
+    var isArmed: Bool { running }
     private var observers: [NSObjectProtocol] = []
     /// The input the person chose, by port uid; nil means the system's route. It is applied again
     /// whenever the session is configured, since a call or a route change drops the preference.
@@ -301,8 +305,10 @@ final class MicrophoneCapture {
         guard error == nil, out.frameLength > 0, let channel = out.floatChannelData?[0] else { return }
         noteSample()
         notePeak(channel, count: Int(out.frameLength))
+        // During the room check nobody reads the samples: the meter is all there is, so skip the copy.
+        guard let sink = onSamples else { return }
         let samples = Array(UnsafeBufferPointer(start: channel, count: Int(out.frameLength)))
-        queue.async { [weak self] in self?.onSamples?(samples) }
+        queue.async { sink(samples) }
     }
 
     /// The buffer's peak for the level meter, throttled to `meteringInterval`. Runs on the audio

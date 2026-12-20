@@ -34,6 +34,8 @@ expect(RecordingClock.minuteAnnouncement(125), "Recording, 2 minutes", "per minu
 expect(RecordingFaceRules.statusLabel(paused: false, interrupted: false), "Recording", "status")
 expect(RecordingFaceRules.statusLabel(paused: true, interrupted: false), "Paused", "status paused")
 expect(RecordingFaceRules.statusLabel(paused: true, interrupted: true), "Paused by a call", "status call")
+expect(RecordingFaceRules.statusLabel(paused: false, interrupted: false, checking: true), "Room check", "status while the room is checked")
+expect(RecordingFaceRules.statusLabel(paused: true, interrupted: false, checking: true), "Room check", "the check has no pause")
 expect(RecordingFaceRules.markHint(0), "Tap the wave to mark a moment", "hint 0")
 expect(RecordingFaceRules.markHint(1), "1 moment marked", "hint 1")
 expect(RecordingFaceRules.markHint(3), "3 moments marked", "hint 3")
