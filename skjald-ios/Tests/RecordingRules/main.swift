@@ -10,6 +10,12 @@ func expect<T: Equatable>(_ actual: T, _ expected: T, _ what: String, line: Int 
         print("FAIL line \(line): \(what): got \(actual), expected \(expected)")
     }
 }
+func expectClose(_ actual: Double, _ expected: Double, _ what: String, tolerance: Double = 0.001, line: Int = #line) {
+    if abs(actual - expected) > tolerance {
+        failures += 1
+        print("FAIL line \(line): \(what): got \(actual), expected \(expected) ± \(tolerance)")
+    }
+}
 
 // Clock
 expect(RecordingClock.format(0), "00:00", "zero")
@@ -28,6 +34,8 @@ expect(RecordingClock.minuteAnnouncement(125), "Recording, 2 minutes", "per minu
 expect(RecordingFaceRules.statusLabel(paused: false, interrupted: false), "Recording", "status")
 expect(RecordingFaceRules.statusLabel(paused: true, interrupted: false), "Paused", "status paused")
 expect(RecordingFaceRules.statusLabel(paused: true, interrupted: true), "Paused by a call", "status call")
+expect(RecordingFaceRules.statusLabel(paused: false, interrupted: false, checking: true), "Room check", "status while the room is checked")
+expect(RecordingFaceRules.statusLabel(paused: true, interrupted: false, checking: true), "Room check", "the check has no pause")
 expect(RecordingFaceRules.markHint(0), "Tap the wave to mark a moment", "hint 0")
 expect(RecordingFaceRules.markHint(1), "1 moment marked", "hint 1")
 expect(RecordingFaceRules.markHint(3), "3 moments marked", "hint 3")
@@ -315,5 +323,50 @@ expect(RecordingRules.cloudSend(place: .cloud, recordsOnly: false, modelPresent:
 expect(RecordingRules.cloudSend(place: .waitingForCloud, recordsOnly: true, modelPresent: false), .audio, "waiting for Cloud: the audio")
 expect(RecordingRules.cloudSend(place: .undecided, recordsOnly: false, modelPresent: true), .text, "Ask each time with a model: the text")
 expect(RecordingRules.cloudSend(place: .undecided, recordsOnly: false, modelPresent: false), .audio, "Ask each time with no model: the audio")
+
+// Room capture: which microphone a room takes, the receiver it never takes, and the level meter.
+expect(CaptureInputRules.kind(portType: "BuiltInMic"), .builtIn, "built-in")
+expect(CaptureInputRules.kind(portType: "USBAudio"), .usb, "USB")
+expect(CaptureInputRules.kind(portType: "BluetoothHFP"), .bluetooth, "Bluetooth HFP")
+expect(CaptureInputRules.kind(portType: "BluetoothLE"), .bluetooth, "Bluetooth LE")
+expect(CaptureInputRules.kind(portType: "HeadsetMic"), .wired, "headset")
+expect(CaptureInputRules.kind(portType: "Receiver"), .other, "the receiver is not a room input")
+expect(CaptureInputRules.kind(portType: "CarAudio"), .other, "car audio")
+expect(CaptureInputRules.kind(portType: "BuiltInMic").label, "Built-in", "built-in label")
+expect(CaptureInputRules.kind(portType: "USBAudio").label, "USB", "USB label")
+expect(CaptureInputRules.kind(portType: "BluetoothHFP").label, "Bluetooth", "Bluetooth label")
+expect(CaptureInputRules.isRoomInput(portType: "BuiltInMic"), true, "the built-in mic hears a room")
+expect(CaptureInputRules.isRoomInput(portType: "USBAudio"), true, "a USB mic hears a room")
+expect(CaptureInputRules.isRoomInput(portType: "BluetoothHFP"), true, "a Bluetooth mic hears a room")
+expect(CaptureInputRules.isRoomInput(portType: "BluetoothLE"), true, "a Bluetooth LE mic hears a room")
+expect(CaptureInputRules.isRoomInput(portType: "HeadsetMic"), true, "a wired mic hears a room")
+expect(CaptureInputRules.isRoomInput(portType: "Receiver"), false, "the receiver never records a room")
+expect(CaptureInputRules.isRoomInput(portType: "CarAudio"), false, "car audio is not a room")
+// The session a room take runs in: play-and-record for playback and Bluetooth, measurement so the
+// call voice processing stays out of the room.
+expect(CaptureInputRules.room.category, "playAndRecord", "room category")
+expect(CaptureInputRules.room.mode, "measurement", "room mode")
+// The input route: a room input is left alone, the receiver is moved off, nothing is picked from nothing.
+expect(CaptureInputRules.preferredIndex(current: "BuiltInMic", available: ["BuiltInMic", "USBAudio"]), nil, "a room input is left alone")
+expect(CaptureInputRules.preferredIndex(current: "Receiver", available: ["Receiver", "BuiltInMic"]), 1, "the receiver gives way to the built-in mic")
+expect(CaptureInputRules.preferredIndex(current: "CarAudio", available: ["CarAudio", "USBAudio"]), 1, "car audio gives way to a USB mic")
+expect(CaptureInputRules.preferredIndex(current: nil, available: ["Receiver", "BluetoothHFP"]), 1, "no current input: the first room input")
+expect(CaptureInputRules.preferredIndex(current: "Receiver", available: ["Receiver"]), nil, "nothing to pick when only the receiver exists")
+expect(CaptureInputRules.preferredIndex(current: "HeadsetMic", available: ["HeadsetMic"]), nil, "a wired mic is a room input")
+expect(CaptureInputRules.meterFill(peak: 0), 0, "silence is the foot of the meter")
+expect(CaptureInputRules.meterFill(peak: 1), 1, "clipping is the top")
+expect(CaptureInputRules.meterFill(peak: 2), 1, "past full is clamped")
+expect(CaptureInputRules.meterFill(peak: -1), 0, "a negative peak is the foot")
+expectClose(CaptureInputRules.meterFill(peak: 0.001), 0, "-60 dBFS is the foot")
+// 0.5 is -6.02 dBFS: (60 - 6.02) / 60.
+expectClose(CaptureInputRules.meterFill(peak: 0.5), 0.8997, "half scale sits near the top")
+// 0.01 is -40 dBFS: 20 / 60.
+expectClose(CaptureInputRules.meterFill(peak: 0.01), 0.3333, "a quiet room sits in the lower third")
+var previousFill = -1.0
+for peak in stride(from: Float(0.0001), through: 1, by: 0.1) {
+    let fill = CaptureInputRules.meterFill(peak: peak)
+    expect(fill >= previousFill, true, "the meter never falls while the peak grows")
+    previousFill = fill
+}
 
 if failures == 0 { print("recording rules: all checks passed") } else { print("\(failures) FAILED"); exit(1) }

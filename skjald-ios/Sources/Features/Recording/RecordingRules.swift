@@ -40,8 +40,10 @@ enum RecordingClock {
 // MARK: - The recording face
 
 enum RecordingFaceRules {
-    /// The status pill, top-left.
-    static func statusLabel(paused: Bool, interrupted: Bool) -> String {
+    /// The status pill, top-left. Before the take it says what the screen is: the microphone is
+    /// armed and its level runs, and nothing is recorded yet.
+    static func statusLabel(paused: Bool, interrupted: Bool, checking: Bool = false) -> String {
+        if checking { return "Room check" }
         if interrupted { return "Paused by a call" }
         return paused ? "Paused" : "Recording"
     }
@@ -848,5 +850,79 @@ enum AudioSessionActivation {
         case .retry, .other:
             return nil
         }
+    }
+}
+
+// MARK: - The microphone (room capture)
+
+/// The iPhone records a room, not a call: the audio session runs in measurement mode and the input is
+/// the room's microphone, meaning built in, USB or Bluetooth, and never the receiver. These are the
+/// parts of that choice that can be checked without a device. The port types are `AVAudioSession.Port`
+/// raw values, mapped here so this file still compiles on its own (scripts/test-recording-rules.sh).
+enum CaptureInputRules {
+    /// What an input is, in one word: the menu's second line.
+    enum Kind: String, Equatable {
+        case builtIn
+        case usb
+        case bluetooth
+        case wired
+        case other
+
+        var label: String {
+            switch self {
+            case .builtIn: return "Built-in"
+            case .usb: return "USB"
+            case .bluetooth: return "Bluetooth"
+            case .wired: return "Wired"
+            case .other: return "Input"
+            }
+        }
+    }
+
+    /// The session a room take runs in, as `AVAudioSession`'s own raw values, so the screen's code
+    /// reads it from here instead of hard-coding a second copy. `playAndRecord` keeps a call or a
+    /// notification from fighting the session and lets Bluetooth be the input; `measurement` keeps
+    /// the call voice processing out of the room; the speaker stays the output, not the earpiece.
+    struct Session: Equatable {
+        let category: String
+        let mode: String
+    }
+
+    static let room = Session(category: "playAndRecord", mode: "measurement")
+
+    static func kind(portType: String) -> Kind {
+        switch portType {
+        case "BuiltInMic": return .builtIn
+        case "USBAudio": return .usb
+        case "BluetoothHFP", "BluetoothLE": return .bluetooth
+        case "HeadsetMic", "LineIn", "AVB": return .wired
+        default: return .other
+        }
+    }
+
+    /// A microphone that can hear a room. The receiver (the call earpiece) cannot: a take that picked
+    /// it up would sound like a phone held to the ear, so it is never preferred.
+    static func isRoomInput(portType: String) -> Bool {
+        switch kind(portType: portType) {
+        case .builtIn, .usb, .bluetooth, .wired: return true
+        case .other: return false
+        }
+    }
+
+    /// Which input a room take should prefer: the current one when it can hear a room, else the first
+    /// offered input that can. nil means the session's route already suits a room, so it is left alone.
+    static func preferredIndex(current: String?, available: [String]) -> Int? {
+        if let current, isRoomInput(portType: current) { return nil }
+        return available.firstIndex(where: { isRoomInput(portType: $0) })
+    }
+
+    /// The level meter's fill for a buffer's peak, 0 to 1: -60 dBFS at the foot and 0 dBFS at the top,
+    /// so a quiet room sits near the foot and a clipped one reaches it. A linear bar would barely move,
+    /// because speech lives in the top 40 dB.
+    static func meterFill(peak: Float) -> Double {
+        let p = Double(max(0, min(1, peak)))
+        guard p > 0 else { return 0 }
+        let db = 20 * log10(p)
+        return min(1, max(0, (db + 60) / 60))
     }
 }

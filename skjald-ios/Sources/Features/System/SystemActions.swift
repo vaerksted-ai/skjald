@@ -226,7 +226,7 @@ final class SystemCoordinator: NSObject {
                 interruptedNotified = false
                 SystemNotifications.clearPausedByCall()
             }
-        case .saving, .idle, .starting:
+        case .saving, .idle, .starting, .checking:
             if activityStarted {
                 SystemLiveActivity.shared.end()
                 activityStarted = false

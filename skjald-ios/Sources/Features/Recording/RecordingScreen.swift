@@ -7,10 +7,12 @@ import UIKit
 /// the take is saved, then Processing. Ported from `IosRecordingScreen` and `RecordingFace`
 /// (components/ios/recording/).
 ///
-/// Pushing `Route.recording` starts a take (or shows the one in progress).
+/// Pushing `Route.recording` arms the microphone and shows the room's level; Start begins the take
+/// (or shows the one in progress).
 struct RecordingScreen: View {
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var model = RecordingModel.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var notesOpen = false
 
     var body: some View {
@@ -23,7 +25,7 @@ struct RecordingScreen: View {
             case .live where model.consentPending:
                 // The announcement takes the whole screen.
                 ConsentView(model: model)
-            case .live:
+            case .live, .checking:
                 RecordingFace(model: model, notesOpen: $notesOpen)
             case .starting:
                 GettingReadyView(engine: model.startingEngine)
@@ -33,7 +35,17 @@ struct RecordingScreen: View {
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await model.beginIfNeeded() }
+        .task { await model.checkRoomIfNeeded() }
+        // The check screen left without a take (the chevron, a push over it): the microphone is
+        // released, and armed again when the screen comes back.
+        .onDisappear { model.cancelCheck() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                Task { await model.checkRoomIfNeeded() }
+            } else {
+                model.cancelCheck()
+            }
+        }
         .onChange(of: model.finished) { finished in
             guard let finished else { return }
             model.acknowledgeFinished()
@@ -77,7 +89,11 @@ private struct RecordingFace: View {
     @State private var poweredOn = false
     @State private var scanned = false
     @State private var languageMenuOpen = false
+    @State private var micMenuOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Before the take: the microphone is armed and the meter runs, and nothing is recorded.
+    private var checking: Bool { model.phase == .checking }
 
     var body: some View {
         GeometryReader { geo in
@@ -135,6 +151,10 @@ private struct RecordingFace: View {
                     languageMenu
                         .zIndex(40)
                 }
+                if micMenuOpen {
+                    micMenu
+                        .zIndex(40)
+                }
             }
             // `animate-crt`: the ground powers on like a CRT, a line opening to the full screen.
             .scaleEffect(x: poweredOn ? 1 : 1.08, y: poweredOn ? 1 : 0.006)
@@ -182,7 +202,11 @@ private struct RecordingFace: View {
         return layout {
             HStack(spacing: 8) {
                 BlipDot(color: RecordingTokens.onSunset, pulsing: model.isLive && !model.isPaused)
-                Text(RecordingFaceRules.statusLabel(paused: model.isPaused, interrupted: model.interruptedAt != nil).uppercased())
+                Text(RecordingFaceRules.statusLabel(
+                    paused: model.isPaused,
+                    interrupted: model.interruptedAt != nil,
+                    checking: checking
+                ).uppercased())
                     .font(Theme.mono(12))
                     .tracking(RecordingTokens.eyebrowTracking)
                     .accessibilityAddTraits(.updatesFrequently)
@@ -190,29 +214,51 @@ private struct RecordingFace: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                withAnimation(.easeOut(duration: 0.25)) { languageMenuOpen.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    // One line, as the prototype: "DA · EN · ON DEVICE".
-                    Text(RecordingFaceRules.hearingLabel(
-                        MeetingLanguage.shown(choice: model.language, heard: model.heardLanguages),
-                        where: model.writePlace.chipPlace
-                    ).uppercased())
-                        .font(Theme.mono(12))
-                        .tracking(12 * 0.08)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .heavy))
+                withAnimation(.easeOut(duration: 0.25)) {
+                    micMenuOpen.toggle()
+                    languageMenuOpen = false
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(RecordingTokens.onSunset.opacity(0.14)))
-                .overlay(Capsule().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            } label: {
+                Image(systemName: "mic")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(Capsule().fill(RecordingTokens.onSunset.opacity(0.14)))
+                    .overlay(Capsule().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
+                    .contentShape(Rectangle())
             }
-            .accessibilityLabel("Meeting language")
-            .accessibilityValue(model.readerLabel.isEmpty ? "" : model.readerSpoken)
+            .accessibilityLabel("Microphone")
+            .accessibilityValue(model.currentInput?.name ?? "")
+            // The language needs the core, which the take opens: the check screen leaves it out.
+            if !checking {
+                Button {
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        languageMenuOpen.toggle()
+                        micMenuOpen = false
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        // One line, as the prototype: "DA · EN · ON DEVICE".
+                        Text(RecordingFaceRules.hearingLabel(
+                            MeetingLanguage.shown(choice: model.language, heard: model.heardLanguages),
+                            where: model.writePlace.chipPlace
+                        ).uppercased())
+                            .font(Theme.mono(12))
+                            .tracking(12 * 0.08)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .heavy))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(RecordingTokens.onSunset.opacity(0.14)))
+                    .overlay(Capsule().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Meeting language")
+                .accessibilityValue(model.readerLabel.isEmpty ? "" : model.readerSpoken)
+            }
         }
         .padding(.horizontal, 28)
         // The prototype's 60 pt from the screen's top; the safe area is already part of it.
@@ -311,22 +357,140 @@ private struct RecordingFace: View {
         }
     }
 
+    /// The room's microphone: built in, a USB one, a Bluetooth one. "Automatic" is the system's route,
+    /// which is today's behaviour; choosing one keeps the receiver out of a room recording.
+    private var micMenu: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeOut(duration: 0.25)) { micMenuOpen = false } }
+                .accessibilityLabel("Close the microphone menu")
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Microphone")
+                    .font(Theme.body(14, weight: .bold))
+                    .padding(.horizontal, 10)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+                micRow(uid: nil, name: "Automatic", detail: "Let the \(RecordingDevice.now) choose")
+                ForEach(model.inputOptions) { input in
+                    micRow(uid: input.uid, name: input.name, detail: input.kindLabel)
+                }
+                if model.inputOptions.isEmpty {
+                    Text("No microphone is available.")
+                        .font(Theme.body(12.5))
+                        .foregroundStyle(Theme.lede)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                }
+            }
+            .padding(10)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(width: 280)
+            .foregroundStyle(Theme.foreground)
+            .recordingGlassSheet(RoundedRectangle(cornerRadius: 20))
+            .shadow(color: .black.opacity(0.4), radius: 25, y: 20)
+            .padding(.trailing, 20)
+            .padding(.top, 64)
+            .transition(.opacity.combined(with: .offset(y: 14)))
+            .accessibilityLabel("Microphone")
+        }
+    }
+
+    private func micRow(uid: String?, name: String, detail: String) -> some View {
+        let on = model.preferredInputUID == uid
+        return Button {
+            model.chooseInput(uid)
+            withAnimation(.easeOut(duration: 0.25)) { micMenuOpen = false }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(Theme.body(15, weight: .semibold))
+                        .foregroundStyle(Theme.foreground)
+                    Text(detail)
+                        .font(Theme.body(12.5))
+                        .foregroundStyle(Theme.lede)
+                }
+                Spacer(minLength: 0)
+                if on {
+                    Text("On").font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.cyan)
+                }
+            }
+            .padding(10)
+            .frame(minHeight: 44)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12).fill(on ? RecordingTokens.segOn : .clear))
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
     // MARK: Counter, wave, line, hint
 
+    @ViewBuilder
     private func centre(seconds: Double) -> some View {
+        if checking {
+            checkCentre
+        } else {
+            liveCentre(seconds: seconds)
+        }
+    }
+
+    /// Before the take: the microphone the take will read and the room's level now.
+    private var checkCentre: some View {
+        VStack(spacing: 16) {
+            Text("Check the room")
+                .font(Theme.mono(12))
+                .tracking(RecordingTokens.eyebrowTracking)
+                .foregroundStyle(RecordingTokens.onSunset.opacity(0.85))
+
+            Text(model.currentInput?.name ?? "No microphone")
+                .font(Theme.serif(26, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: 320)
+
+            if let kind = model.currentInput?.kindLabel {
+                Text(kind.uppercased())
+                    .font(Theme.mono(12))
+                    .tracking(12 * 0.08)
+                    .foregroundStyle(RecordingTokens.onSunset.opacity(0.85))
+            }
+
+            micMeter(width: 200, height: 5)
+                .padding(.top, 6)
+
+            Text("Speak normally and watch the bar. Nothing is recorded until you tap Start.")
+                .font(Theme.body(15))
+                .lineSpacing(15 * 1.4 - 19)
+                .foregroundStyle(RecordingTokens.onSunset.opacity(0.85))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+                .padding(.top, 4)
+        }
+        .padding(.horizontal, 28)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func liveCentre(seconds: Double) -> some View {
         let clock = RecordingClock.format(seconds)
         let line = model.isPaused ? "" : model.latestLine
         return VStack(spacing: 34) {
-            Text(clock)
-                .shadow(color: .white.opacity(0.45), radius: 11)
-            .font(Theme.mono(88, scales: false))   // the timer is a graphic: fixed
-            .monospacedDigit()
-            .tracking(-0.05 * 88)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Recorded \(RecordingClock.spoken(seconds))")
-            .accessibilityAddTraits(.updatesFrequently)
+            VStack(spacing: 12) {
+                Text(clock)
+                    .shadow(color: .white.opacity(0.45), radius: 11)
+                    .font(Theme.mono(88, scales: false))   // the timer is a graphic: fixed
+                    .monospacedDigit()
+                    .tracking(-0.05 * 88)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Recorded \(RecordingClock.spoken(seconds))")
+                    .accessibilityAddTraits(.updatesFrequently)
+
+                micMeter()
+            }
 
             MarkerWave(
                 running: model.isLive && !model.isPaused,
@@ -363,6 +527,25 @@ private struct RecordingFace: View {
         }
         .padding(.horizontal, 28)
         .frame(maxHeight: .infinity)
+    }
+
+    /// The room's level: near the foot in a quiet room, at the top when the room clips. It is fed
+    /// from the first buffer, so both show in the first second, on the check screen and the take.
+    private func micMeter(width: CGFloat = 132, height: CGFloat = 3) -> some View {
+        let fill = CaptureInputRules.meterFill(peak: model.micPeak)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(RecordingTokens.onSunset.opacity(0.22))
+                Capsule()
+                    .fill(RecordingTokens.onSunset)
+                    .frame(width: max(0, geo.size.width * fill))
+            }
+        }
+        .frame(width: width, height: height)
+        .animation(.linear(duration: 0.1), value: fill)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Microphone level")
+        .accessibilityValue("\(Int((fill * 100).rounded())) percent")
     }
 
     // MARK: Notices
@@ -424,7 +607,37 @@ private struct RecordingFace: View {
 
     // MARK: Transport
 
+    @ViewBuilder
     private func transport(seconds: Double, bottomInset: CGFloat) -> some View {
+        if checking {
+            startButton(bottomInset: bottomInset)
+        } else {
+            transportBar(seconds: seconds, bottomInset: bottomInset)
+        }
+    }
+
+    /// The check screen's one action: begin the take on the microphone and level just checked.
+    private func startButton(bottomInset: CGFloat) -> some View {
+        Button {
+            Task { await model.beginIfNeeded() }
+        } label: {
+            Text("Start recording")
+                .font(Theme.body(17, weight: .semibold))
+                .foregroundStyle(Theme.pink)
+                .padding(.horizontal, 36)
+                .frame(minHeight: 64)
+                .background(Capsule().fill(RecordingTokens.onSunset))
+                .shadow(color: .black.opacity(0.25), radius: 20, y: 16)
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.96))
+        .accessibilityLabel("Start recording")
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 28)
+        // The prototype's 52 pt; the home-indicator inset is already part of it.
+        .padding(.bottom, max(16, 52 - bottomInset))
+    }
+
+    private func transportBar(seconds: Double, bottomInset: CGFloat) -> some View {
         HStack(spacing: 28) {
             RoundButton(
                 label: model.isPaused ? "Resume recording" : "Pause recording",
