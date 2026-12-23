@@ -277,7 +277,7 @@ export function ErasePage() {
             type="button"
             disabled={!canApply}
             onClick={() => setConfirming(true)}
-            className="press min-h-[54px] py-2 w-full rounded-full bg-pink text-[1rem] font-semibold text-on-sunset transition-opacity hover:bg-pink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40"
+            className="press min-h-[54px] py-2 w-full rounded-full bg-pink-solid text-[1rem] font-semibold text-on-sunset transition-opacity hover:bg-pink-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40"
           >
             {applyLabel(mode, counts)}
           </button>

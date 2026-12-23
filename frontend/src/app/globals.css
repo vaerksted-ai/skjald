@@ -200,6 +200,7 @@
     --dim: 145 137 176;             /* #9189B0 (5:1, v5.1) */
     --dimmer: 74 68 102;             /* #4A4466 */
     --pink: 255 79 163;              /* #FF4FA3 */
+    --pink-solid: 190 40 115;        /* #BE2873 fill behind white text, 5.61:1 (pink itself is 3.04:1) */
     --cyan: 92 230 255;              /* #5CE6FF */
     --rule: rgba(243, 238, 246, 0.1);
     --border-a: rgba(243, 238, 246, 0.2);
@@ -295,6 +296,7 @@
     --dim: 106 100 132;             /* #6A6484 (5:1, v5.1) */
     --dimmer: 185 180 204;           /* #B9B4CC */
     --pink: 190 40 115;              /* #BE2873 (4.5:1 on bg, matches the iOS app) */
+    --pink-solid: 190 40 115;        /* #BE2873 fill behind white text, 5.61:1 */
     --cyan: 9 115 144;               /* #097390 (4.5:1 on bg, matches the iOS app) */
     --rule: rgba(27, 23, 48, 0.1);
     --border-a: rgba(27, 23, 48, 0.14);

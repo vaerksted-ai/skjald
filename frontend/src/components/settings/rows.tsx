@@ -333,7 +333,7 @@ export function InputRow({
 
 /**
  * The row action button (Edit, Manage, Add): a glass pill with cyan text (README: cyan is the
- * secondary emphasis). `destructive` is the pink fill with white text (README: pink CTA).
+ * secondary emphasis). `destructive` is the solid pink fill with white text (README: pink CTA); it uses `pink-solid`, which clears 4.5:1 in dark too.
  */
 export function RowButton({
   children,
@@ -358,7 +358,7 @@ export function RowButton({
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         'disabled:pointer-events-none disabled:opacity-50',
         variant === 'destructive'
-          ? 'rounded-full bg-pink text-on-sunset hover:bg-pink/90'
+          ? 'rounded-full bg-pink-solid text-on-sunset hover:bg-pink-solid/90'
           : 'glass text-cyan hover:border-cyan/60',
         className,
       )}
