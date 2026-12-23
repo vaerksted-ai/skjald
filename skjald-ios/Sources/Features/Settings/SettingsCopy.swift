@@ -414,7 +414,12 @@ enum SettingsCopy {
         return o.model.isEmpty ? label : "\(o.model) through \(label)"
     }
 
+    /// What is true when audio is processed by Skjald Cloud (`processOn == "cloud"`). Same words as the web's privacy.ts.
+    static let cloudProcessingSentence = "The audio is uploaded to Skjald Cloud, which sends it in pieces to OpenRouter to be transcribed and the outcome written."
+    static let cloudRegionSentence = "Not pinned to a region: processing is not limited to the EU."
+
     private static func processingSentence(_ r: ProcessingRecord, device: String) -> String {
+        if r.processOn == "cloud" { return "Off this \(device), by Skjald Cloud. \(cloudProcessingSentence)" }
         let transcription = transcriptionLabel(r.transcription)
         let outcome = outcomeModelLabel(r.outcome)
         let t = r.transcription, o = r.outcome
@@ -463,10 +468,14 @@ enum SettingsCopy {
     }
 
     private static func recipientsSentence(_ r: ProcessingRecord) -> String {
-        if !hasOtherRecipients(r) { return "None. No processor, no sub-processor, nothing transferred at all." }
+        let cloud = r.processOn == "cloud"
+        if !cloud && !hasOtherRecipients(r) { return "None. No processor, no sub-processor, nothing transferred at all." }
         var parts: [String] = []
-        if !r.transcription.onDevice { parts.append("\(sentenceCase(r.transcription.engine)) receives the audio to transcribe it.") }
-        if r.outcome.sendsTranscriptOffDevice {
+        if cloud {
+            parts.append("Skjald Cloud receives the audio. It uses OpenRouter as a sub-processor, which may pass requests to an upstream model provider it chooses. The transcript text goes to a language model to write the outcome.")
+        }
+        if !r.transcription.onDevice && !cloud { parts.append("\(sentenceCase(r.transcription.engine)) receives the audio to transcribe it.") }
+        if r.outcome.sendsTranscriptOffDevice && !cloud {
             parts.append("\(sentenceCase(providerLabel(r.outcome.provider))) receives the transcript text to write outcomes.")
         }
         if !r.destinations.isEmpty {
@@ -476,13 +485,17 @@ enum SettingsCopy {
     }
 
     private static func transfersSentence(_ r: ProcessingRecord) -> String {
-        hasOtherRecipients(r)
+        if r.processOn == "cloud" { return "\(cloudRegionSentence) Skjald cannot tell which country the providers process it in." }
+        return hasOtherRecipients(r)
             ? "To the recipients above. Skjald cannot tell which country they process it in."
             : "None. There is no third country to assess."
     }
 
     private static func trainingSentence(_ r: ProcessingRecord) -> String {
-        hasOtherRecipients(r)
+        if r.processOn == "cloud" {
+            return "Skjald never trains anything on your audio or text. What OpenRouter and the model providers do with it is under their own terms."
+        }
+        return hasOtherRecipients(r)
             ? "Skjald never trains anything on your audio or text. What the recipients above do with it is under their own terms."
             : "Your audio and text never train anything, here or elsewhere."
     }
