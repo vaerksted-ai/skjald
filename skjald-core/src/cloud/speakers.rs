@@ -19,6 +19,7 @@
 //! overwrites a person's corrections. A result with no speakers (or null labels) leaves the meeting
 //! without speakers, like a meeting of one voice.
 
+use crate::engines::speaker_numbers::{note_cloud_run, VoiceStats};
 use crate::engines::voiceprint;
 use super::processing::{CloudSpeaker, ResultLine};
 use crate::database::models::Speaker;
@@ -86,9 +87,9 @@ pub fn assign_rows(rows: &[Row], lines: &[SpeakerLine]) -> Vec<(String, String)>
     out
 }
 
-/// The enrolled speaker whose voice print is closest to `embedding`, if at least
-/// `voiceprint::VOICE_MATCH_THRESHOLD` close. A different embedding model never matches.
-pub fn best_match<'a>(embedding: &[f32], model: &str, enrolled: &'a [Speaker]) -> Option<(&'a Speaker, f32)> {
+/// The enrolled speaker whose voice print is closest to `embedding`, with the score, whether or not it is close enough.
+/// A different embedding model never compares.
+fn closest<'a>(embedding: &[f32], model: &str, enrolled: &'a [Speaker]) -> Option<(&'a Speaker, f32)> {
     if embedding.is_empty() || (!model.is_empty() && model != voiceprint::EMBEDDING_MODEL_NAME) {
         return None;
     }
@@ -104,7 +105,13 @@ pub fn best_match<'a>(embedding: &[f32], model: &str, enrolled: &'a [Speaker]) -
             best = Some((speaker, score));
         }
     }
-    best.filter(|(_, score)| *score >= voiceprint::VOICE_MATCH_THRESHOLD)
+    best
+}
+
+/// The enrolled speaker whose voice print is closest to `embedding`, if at least
+/// `voiceprint::VOICE_MATCH_THRESHOLD` close. A different embedding model never matches.
+pub fn best_match<'a>(embedding: &[f32], model: &str, enrolled: &'a [Speaker]) -> Option<(&'a Speaker, f32)> {
+    closest(embedding, model, enrolled).filter(|(_, score)| *score >= voiceprint::VOICE_MATCH_THRESHOLD)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -159,6 +166,32 @@ pub async fn apply(
             if !order.contains(l) {
                 order.push(l.clone());
             }
+        }
+
+        // Numbers for the diagnostics log (see `engines::speaker_numbers`): what the service sent and how close each voice came to
+        // a saved print. Written before naming, so a reviewer sees why a voice was or was not recognised.
+        {
+            let mut seconds: HashMap<&str, f32> = HashMap::new();
+            for line in lines {
+                if let Some(l) = line.speaker.as_deref().filter(|l| used.contains(*l)) {
+                    *seconds.entry(l).or_default() += (line.end - line.start).max(0.0) as f32;
+                }
+            }
+            let seconds: Vec<(String, f32)> = order.iter().map(|l| (l.clone(), seconds.get(l.as_str()).copied().unwrap_or(0.0))).collect();
+            let prints: Vec<(String, &[f32])> = order
+                .iter()
+                .filter_map(|l| embeddings.get(l.as_str()).filter(|s| !s.embedding.is_empty()).map(|s| (l.clone(), s.embedding.as_slice())))
+                .collect();
+            let stats = VoiceStats::from_parts(seconds, prints);
+            let best: Vec<(String, f32)> = order
+                .iter()
+                .filter_map(|l| {
+                    let cs = embeddings.get(l.as_str())?;
+                    closest(&cs.embedding, &cs.embedding_model, &enrolled).map(|(_, score)| (l.clone(), score))
+                })
+                .collect();
+            let compared = enrolled.iter().filter(|s| s.voiceprint.is_some()).count();
+            note_cloud_run(super::jobs::expected_speaker_count(pool, meeting_id).await, &stats, &best, compared);
         }
 
         let matches: HashMap<String, (&Speaker, f32)> = order
@@ -392,5 +425,22 @@ mod tests {
         assert!(best_match(&[], "", std::slice::from_ref(&anna)).is_none());
         let just_below = [0.7f32, 0.714]; // cosine ~0.70 < 0.75
         assert!(best_match(&just_below, "", std::slice::from_ref(&anna)).is_none());
+    }
+
+    #[test]
+    fn the_closest_score_is_known_even_when_it_is_no_match() {
+        let anna = Speaker {
+            id: "a".into(),
+            display_name: "Anna".into(),
+            voiceprint: Some(voiceprint::embedding_to_blob(&[1.0, 0.0])),
+            embedding_model: Some(voiceprint::EMBEDDING_MODEL_NAME.into()),
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        };
+        let just_below = [0.7f32, 0.714];
+        let (_, score) = closest(&just_below, "", std::slice::from_ref(&anna)).expect("a score below the threshold is still reported");
+        assert!((0.6..voiceprint::VOICE_MATCH_THRESHOLD).contains(&score));
+        assert!(best_match(&just_below, "", std::slice::from_ref(&anna)).is_none());
+        assert!(closest(&[1.0, 0.0], "other_model", std::slice::from_ref(&anna)).is_none(), "another model is not compared at all");
     }
 }
