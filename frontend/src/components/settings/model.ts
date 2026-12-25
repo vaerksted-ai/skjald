@@ -52,7 +52,7 @@ export const ENABLE_SKJALD_CLOUD = true;
 /**
  * "Your own server" on the Skjald Cloud page: a service address and an app key, so a customer's IT can run the
  * Cloud service (`cloud/`) on its own infrastructure. **Off**: nothing of it shows while off, and the app keeps
- * talking to the address it was built with (Værksted Cloud). Developer mode (`cloudDevEnabled`) shows the same
+ * talking to the address it was built with (Skjald Cloud). Developer mode (`cloudDevEnabled`) shows the same
  * rows regardless. Turn on for the build that ships it, after the deploy guide exists.
  */
 export const ENABLE_OWN_SERVER = false;
