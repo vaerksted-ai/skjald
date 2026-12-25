@@ -130,7 +130,7 @@ export function CloudDevPanel({ cloud }: { cloud: CloudStatusController }) {
       <SettingsNote className="mt-2">
         {dev
           ? 'Only visible in developer mode. See docs/CLOUD_INTERNAL_TESTING.md.'
-          : 'Recordings you send to Cloud go to this server, not to Værksted Cloud. The privacy text elsewhere in the app describes Værksted Cloud and does not apply. Press Forget to go back.'}
+          : 'Recordings you send to Cloud go to this server, not to Skjald Cloud. The privacy text elsewhere in the app describes Skjald Cloud and does not apply. Press Forget to go back.'}
       </SettingsNote>
     </div>
   );
