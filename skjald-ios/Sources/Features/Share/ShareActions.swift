@@ -114,7 +114,10 @@ final class ShareActions {
                 UINotificationFeedbackGenerator().notificationOccurred(result.ok ? .success : .warning)
             }
         } catch {
-            toast.show("\(row.label): \(Self.message(of: error))", .problem)
+            // The core's text is engine text: the toast says the cause, Settings > Diagnostics keeps the words.
+            let raw = Self.message(of: error)
+            diagNote(category: "share", message: "sending to \(row.label) failed: \(raw)")
+            toast.show("\(row.label): \(FailureText.clause(raw))", .problem)
         }
     }
 
