@@ -77,6 +77,10 @@ final class SessionModel: ObservableObject {
     @Published private(set) var partial = false
     /// Settings > Professional use. While it is off the screen shows nothing of the person or case or the review mark.
     @Published private(set) var professionalUse = false
+    /// A sensitive meeting stays covered until Face ID or the passcode says yes; it is covered again when the app goes to the background.
+    @Published private(set) var unlocked = false
+    @Published private(set) var unlocking = false
+    private var promptOnReturn = false
     @Published var toast: SessionToast?
     /// Where the "Who is this?" flow stands: voices named so far out of the unnamed ones when it opened.
     @Published var voiceFlow = (done: 0, total: 0)
@@ -85,6 +89,29 @@ final class SessionModel: ObservableObject {
     /// The global "Remember voices" setting (Settings > Privacy > Voices): the core has no per-voice flag.
     @Published private(set) var rememberVoices = true
     let link = SessionCalendarLinkModel()
+
+    /// The meeting is marked sensitive (Professional use is on) and has not been unlocked yet.
+    var covered: Bool { (session?.sensitive ?? false) && !unlocked }
+
+    func unlock() async {
+        guard covered, !unlocking else { return }
+        unlocking = true
+        defer { unlocking = false }
+        if await SensitiveLock.unlock(reason: "Open this sensitive meeting") { unlocked = true }
+    }
+
+    /// The app went to the background: cover again, and ask when it comes back.
+    func lock() {
+        guard session?.sensitive ?? false else { return }
+        unlocked = false
+        promptOnReturn = true
+    }
+
+    func unlockIfWaiting() async {
+        guard promptOnReturn else { return }
+        promptOnReturn = false
+        await unlock()
+    }
 
     /// The other attendees to offer as names: the event this meeting is linked to here, else the core's.
     var inviteAttendees: [String]? {
@@ -430,6 +457,19 @@ final class SessionModel: ObservableObject {
             await load()
         } catch {
             showToast("The review mark could not be saved", detail: message(error))
+        }
+    }
+
+    /// Marks the meeting sensitive, or takes the mark off. The person who just set it is already inside, so it is not asked again now.
+    func setSensitive(_ sensitive: Bool) async {
+        guard let core = try? await coreProvider?() else { return }
+        do {
+            _ = try await core.setMeetingSensitive(meetingId: sessionId, sensitive: sensitive)
+            unlocked = true
+            await load()
+            await refreshHome()
+        } catch {
+            showToast("The sensitive mark could not be saved", detail: message(error))
         }
     }
 

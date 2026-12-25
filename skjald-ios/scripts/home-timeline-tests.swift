@@ -125,6 +125,12 @@ filed.subject = "   "
 check(meta(filed) == meta(e(state: "ready", on: "device")), "a blank subject shows nothing")
 check(filed != e(state: "ready", on: "device"), "the subject is part of a row's identity")
 
+// Professional use: a sensitive meeting shows a neutral label and no person or case; others are untouched.
+check(SensitiveMeeting.listTitle("Case review Hansen", sensitive: true) == "Sensitive meeting", "a sensitive title is hidden")
+check(SensitiveMeeting.listTitle("Case review Hansen", sensitive: false) == "Case review Hansen", "another title is untouched")
+check(SensitiveMeeting.listSubject("Case 2026-114", sensitive: true) == nil, "a sensitive meeting shows no person or case")
+check(SensitiveMeeting.listSubject("Case 2026-114", sensitive: false) == "Case 2026-114", "another subject is untouched")
+
 let t0 = date(2026, 10, 1, 14, 0)
 check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: "Zoom") == "IN 12 MIN · JOIN ZOOM", "soon with a link: IN n MIN · JOIN provider")
 check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: nil) == "IN 12 MIN", "soon without a link")

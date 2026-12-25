@@ -143,6 +143,8 @@ pub struct SessionView {
     pub subject: Option<String>,
     /// Professional use: RFC3339 time the write-up was marked Reviewed. Nil while it is a draft or the switch is off.
     pub reviewed_at: Option<String>,
+    /// Professional use: the meeting is marked sensitive. False while the switch is off.
+    pub sensitive: bool,
 }
 
 impl From<core::SessionView> for SessionView {
@@ -216,6 +218,7 @@ impl From<core::SessionView> for SessionView {
             diarization_running: v.diarization_running,
             subject: v.subject,
             reviewed_at: v.reviewed_at,
+            sensitive: v.sensitive,
         }
     }
 }
@@ -476,6 +479,14 @@ impl SkjaldCore {
     /// Marks a write-up Reviewed (returns the time) or back to Draft (returns nil).
     pub async fn set_meeting_reviewed(&self, meeting_id: String, reviewed: bool) -> Result<Option<String>, SkjaldError> {
         skjald_core::professional::set_reviewed(&self.pool, &meeting_id, reviewed)
+            .await
+            .map_err(SkjaldError::from_display)
+    }
+
+    /// Marks a meeting sensitive (its title is hidden in lists and notifications, opening it asks for Face ID or the
+    /// passcode) or takes the mark off. Returns what was stored.
+    pub async fn set_meeting_sensitive(&self, meeting_id: String, sensitive: bool) -> Result<bool, SkjaldError> {
+        skjald_core::professional::set_sensitive(&self.pool, &meeting_id, sensitive)
             .await
             .map_err(SkjaldError::from_display)
     }

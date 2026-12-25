@@ -291,10 +291,11 @@ final class HomeModel: ObservableObject {
     func items(for sessions: [TimelineSession]) -> [TimelineItem] {
         let entries = sessions.compactMap { s -> TimelineEntry? in
             guard let start = Formatting.date(s.startedAt) else { return nil }
-            return TimelineEntry(id: s.id, title: s.title, startedAt: start, status: s.status, duration: s.duration,
+            return TimelineEntry(id: s.id, title: SensitiveMeeting.listTitle(s.title, sensitive: s.sensitive), startedAt: start, status: s.status, duration: s.duration,
                                  source: s.source, state: s.state, processedOn: s.processedOn, lastSentTo: s.lastSentTo,
                                  fromDevice: SyncModel.shared.fromDevice(for: s.id),
-                                 waitingReason: cloudWaiting[s.id]?.rawValue, subject: s.subject)
+                                 waitingReason: cloudWaiting[s.id]?.rawValue,
+                                 subject: SensitiveMeeting.listSubject(s.subject, sensitive: s.sensitive))
         }
         return TimelineBuilder.build(sessions: entries, upcoming: upcoming, now: now, unfolded: unfolded)
     }
