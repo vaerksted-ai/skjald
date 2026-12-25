@@ -35,7 +35,7 @@ asked this way; if the person refuses in the system prompt, the app shows how to
 
 **Skjald Cloud (optional, Settings > Skjald Cloud)**
 - Sign in with Apple, or an emailed 6-digit code. Delete account is on the same screen.
-- Subscriptions are bought with In-App Purchase: Personal Cloud (`3002`) and Business (`3003`), monthly. Restore
+- Subscriptions are bought with In-App Purchase: Cloud 29 (`3005`) and Cloud 59 (`3006`), monthly. Restore
   Purchases is on the plan sheet; Terms of Use (Apple's standard licence agreement) and Privacy Policy are linked
   there. Use a sandbox Apple Account.
 - With Process on: Cloud, the recording is uploaded for transcription and deleted by the service when
@@ -67,9 +67,10 @@ Denmark, Germany and France; in Germany everyone must agree before a recording i
 
 - [ ] Build 2611092244 shows as processed in TestFlight and is attached to version 1.0.
 - [ ] Export compliance is answered (earlier builds say no non-exempt encryption).
-- [ ] **Subscriptions 3002 and 3003 are `MISSING_METADATA`.** Each needs a review screenshot of the paywall, and the
-      subscription group needs a localization (display name). `3003` has only an en-US localization and `3002` only
-      a da one; add the other locale to each. Until then Apple cannot review or sell them.
+- [ ] **Check subscriptions 3005 and 3006 for `MISSING_METADATA`** (last read 15 Dec: both lacked metadata). Each needs a
+      review screenshot of the paywall, and the subscription group needs a localization (display name) in every locale
+      the app ships. Until then Apple cannot review or sell them. The old 3002 and 3003 are retired and stay out of
+      the version.
 - [ ] Attach both subscriptions to the version (App Store Connect > version > In-App Purchases and Subscriptions).
 - [ ] Server has `APPLE_ALLOW_SANDBOX=true` (the reviewer's purchases are sandbox) and the Sign in with Apple
       capability is on for `skjald.vaerksted.ai`.

@@ -363,7 +363,7 @@ fn apple_sign_in_body(identity_token: &str, raw_nonce: &str, authorization_code:
     body
 }
 
-/// `POST /v1/billing/checkout`: the address of a Stripe Checkout page for `tier` ("personal" or "business"), to open in
+/// `POST /v1/billing/checkout`: the address of a Stripe Checkout page for `tier` ("cloud29" or "cloud59"), to open in
 /// the browser. This is how a Mac, Windows or Linux install buys a plan (the iPhone uses the App Store). The service
 /// finds the price, collects the address for Danish VAT and records the subscription when Stripe tells it.
 pub async fn checkout_url(pool: &SqlitePool, tier: &str) -> Result<String, CloudError> {

@@ -20,12 +20,15 @@ export interface CloudProduct {
 }
 
 export const CLOUD_PRODUCTS: readonly CloudProduct[] = [
-  { tier: 'personal', productId: '3002', name: 'Personal Cloud', words: 70_000, rank: 1 },
-  { tier: 'business', productId: '3003', name: 'Business', words: 170_000, rank: 2 },
+  // The ladder in the Price map (CCO, 15 Dec 2026): Cloud 29 is 4 h and Cloud 59 is 9 h at 150 words a minute. The ranks are
+  // the service's (`tiers.rank`). Cloud Unlimited joins when it can be bought. The retired Personal Cloud (3002) and Business
+  // (3003) are not sold; an account that still holds one is shown by the service's own tier name.
+  { tier: 'cloud29', productId: '3005', name: 'Cloud 29', words: 36_000, rank: 2 },
+  { tier: 'cloud59', productId: '3006', name: 'Cloud 59', words: 81_000, rank: 4 },
 ];
 
 /** The plan bought when none is named. */
-export const DEFAULT_CLOUD_TIER = 'personal';
+export const DEFAULT_CLOUD_TIER = 'cloud29';
 
 export const CLOUD_PRODUCT_IDS: readonly string[] = CLOUD_PRODUCTS.map((p) => p.productId);
 

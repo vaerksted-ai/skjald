@@ -20,12 +20,11 @@ import { storeKitService, type PurchaseState, type StoreEntitlement } from './st
  */
 
 /**
- * The App Store product id of the monthly Skjald Cloud subscription, as created in
- * App Store Connect ("Skjald Monthly Subscription"). It is a string, not a number, and it
- * must match `Skjald.storekit` (frontend/src-tauri/gen/apple) for local
- * testing. It is the only place the id appears in the app.
+ * The App Store product id of the entry Skjald Cloud subscription (Cloud 29), as created in
+ * App Store Connect. It is a string, not a number, and it must match `Skjald.storekit`
+ * (frontend/src-tauri/gen/apple) for local testing. The ids of every plan are in `cloudTiers.ts`.
  */
-export const SKJALD_CLOUD_PRODUCT_ID = '3002';
+export const SKJALD_CLOUD_PRODUCT_ID = '3005';
 
 const PREFS_KEY = 'skjald.cloud.prefs';
 
