@@ -201,4 +201,4 @@ For build and acceleration details, see:
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the PolyForm Noncommercial License 1.0.0; see [LICENSE.md](../LICENSE.md).

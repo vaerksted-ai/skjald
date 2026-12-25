@@ -1,4 +1,4 @@
-# Contributing to Meeting Minutes Updates
+# Contributing to Skjald
 
 Thank you for your interest in contributing to Skjald! This document provides guidelines and instructions for contributing to this project.
 
@@ -149,4 +149,4 @@ Types:
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the project's MIT License. 
+By contributing, you agree that your contributions are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md), and that Mesh Firm ApS may also license them on other terms, including commercial ones. 
