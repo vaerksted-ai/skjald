@@ -40,7 +40,7 @@ const lines = [
 describe("POST /v1/outcomes", () => {
   it("asks OpenRouter for zero retention, no fallbacks and only the listed providers", async () => {
     sent.length = 0;
-    expect((await post({ lines })).status).toBe(200);
+    expect((await post({ transcript: lines })).status).toBe(200);
     expect(JSON.parse(sent[0]!.body).provider).toEqual({
       zdr: true,
       data_collection: "deny",
