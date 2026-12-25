@@ -159,8 +159,8 @@ pub async fn api_cloud_register_entitlement(state: State<'_, AppState>, signed_t
 /// page and opens it in the browser. The app then notices the plan by asking `api_cloud_status` again.
 #[tauri::command]
 pub async fn api_cloud_checkout<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, tier: String) -> Result<(), String> {
-    if tier != "personal" && tier != "business" {
-        return Err("Choose Personal or Business.".to_string());
+    if tier != "cloud29" && tier != "cloud59" {
+        return Err("Choose Cloud 29 or Cloud 59.".to_string());
     }
     let url = checkout_url(state.db_manager.pool(), &tier).await.map_err(|e| e.to_string())?;
     crate::api::open_external_url(app, url).await

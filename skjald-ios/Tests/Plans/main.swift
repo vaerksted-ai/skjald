@@ -167,7 +167,9 @@ check(!PlanLogic.isEntitlementConflict("Failed(message: \"Skjald Cloud could not
 if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     let data = try! Data(contentsOf: URL(fileURLWithPath: dir + "/Skjald.storekit"))
     let config = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
-    check((config["products"] as? [Any])?.isEmpty ?? true, "no one-time products")
+    // The only one-time product is the 10-hour top-up (3007, a consumable). It is bought on top of a plan, never instead of one.
+    let oneTime = (config["products"] as? [[String: Any]]) ?? []
+    check(oneTime.count == 1 && oneTime.first?["productID"] as? String == PlanConfig.topupProductID && oneTime.first?["type"] as? String == "Consumable", "the only one-time product is the top-up consumable")
     let groups = config["subscriptionGroups"] as! [[String: Any]]
     check(groups.count == 1, "one subscription group, so Cloud 29 and Cloud 59 replace each other")
     let subs = groups.flatMap { $0["subscriptions"] as! [[String: Any]] }
