@@ -37,6 +37,15 @@ enum RecordingClock {
     }
 }
 
+// MARK: - The meeting a Record was tapped for
+
+enum StartTargetLifetime {
+    /// A target older than this is dropped: a Record that never started must not title a later take.
+    static let ttl: TimeInterval = 2 * 60
+    /// `armed`: the take starts from the room check, which can run for minutes, so the target is held.
+    static func isFresh(age: TimeInterval, armed: Bool) -> Bool { armed || age <= ttl }
+}
+
 // MARK: - The recording face
 
 enum RecordingFaceRules {
