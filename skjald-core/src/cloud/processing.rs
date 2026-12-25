@@ -251,6 +251,10 @@ pub struct JobRequest {
     /// How many people the person said were in the room. Absent lets the service work it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaker_count: Option<u32>,
+    /// The other attendees of the calendar event the meeting is linked to (never the person). The service
+    /// gives them to the write-up as spelling hints. Left off the wire when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attendees: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -582,7 +586,7 @@ mod tests {
     #[tokio::test]
     async fn the_unavailable_processor_sends_nothing() {
         let p = UnavailableProcessor;
-        let req = JobRequest { language: "auto".into(), vocabulary: vec![], markers_ms: vec![], source: "mac".into(), summary_language: None, speaker_count: None };
+        let req = JobRequest { language: "auto".into(), vocabulary: vec![], markers_ms: vec![], source: "mac".into(), summary_language: None, speaker_count: None, attendees: vec![] };
         assert_eq!(p.submit(std::path::Path::new("x.m4a"), &req).await, Err(CloudError::NotAvailable));
     }
 }
