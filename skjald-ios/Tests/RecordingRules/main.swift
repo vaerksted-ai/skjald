@@ -375,4 +375,10 @@ for peak in stride(from: Float(0.0001), through: 1, by: 0.1) {
     previousFill = fill
 }
 
+// The screen stays awake only while a take runs on the device.
+expect(ScreenAwake.holds(takeInProgress: true, recordsOnDevice: true), true, "an on-device take holds the screen awake")
+expect(ScreenAwake.holds(takeInProgress: true, recordsOnDevice: false), false, "a Cloud take only records and may sleep")
+expect(ScreenAwake.holds(takeInProgress: false, recordsOnDevice: true), false, "no take, no hold")
+expect(ScreenAwake.holds(takeInProgress: false, recordsOnDevice: false), false, "nothing to hold")
+
 if failures == 0 { print("recording rules: all checks passed") } else { print("\(failures) FAILED"); exit(1) }
