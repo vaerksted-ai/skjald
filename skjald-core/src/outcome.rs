@@ -1249,8 +1249,9 @@ pub async fn write_outcome(
         None => transcribed_language(&pool, &meeting_id).await,
     };
     // The saved words and the names of the people in the meeting go to the model as spelling hints, so a
-    // name the person corrected once is written right in the next meeting's outcome too.
-    let writeup_hint = writeup_spelling_hint(&pool, &meeting_id).await;
+    // name the person corrected once is written right in the next meeting's outcome too. Only a model
+    // that stays on this device gets them: a saved word that is not in this meeting never leaves it.
+    let writeup_hint = writeup_spelling_hint(&pool, &meeting_id, &cfg).await;
     process_transcript(
         env,
         pool,
@@ -1268,8 +1269,12 @@ pub async fn write_outcome(
 }
 
 /// The spelling hint for a meeting's write-up: the saved words and the calendar attendees, or `None` when
-/// there are neither (the write-up is then exactly what it was before).
-async fn writeup_spelling_hint(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
+/// there are neither (the write-up is then exactly what it was before). Always `None` when the summary
+/// provider sends text off the device (Claude, OpenRouter, a remote server): the words and names stay here.
+async fn writeup_spelling_hint(pool: &SqlitePool, meeting_id: &str, cfg: &config::ModelConfig) -> Option<String> {
+    if config::provider_leaves_device(&cfg.provider, cfg.ollama_endpoint.as_deref()) {
+        return None;
+    }
     let terms = crate::dictionary::prompt_terms(pool).await;
     let attendees = match crate::database::repositories::recording_extras::CalendarEventLink::load(pool, meeting_id).await {
         Ok(Some(link)) => link.attendees,
@@ -1835,6 +1840,29 @@ pub(crate) mod pipeline_tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    fn model_cfg(provider: &str) -> config::ModelConfig {
+        config::ModelConfig { provider: provider.to_string(), model: "m".to_string(), ollama_endpoint: None }
+    }
+
+    #[tokio::test]
+    async fn the_writeup_hint_is_built_for_a_model_on_this_device() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        crate::database::repositories::dictionary::DictionaryRepository::create_term(&pool, "Hjørring").await.unwrap();
+        let hint = writeup_spelling_hint(&pool, "m1", &model_cfg("builtin-ai")).await.expect("on-device gets the hint");
+        assert!(hint.contains("Hjørring"), "{hint}");
+    }
+
+    #[tokio::test]
+    async fn the_writeup_hint_is_never_sent_to_a_cloud_summary_provider() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        crate::database::repositories::dictionary::DictionaryRepository::create_term(&pool, "Hjørring").await.unwrap();
+        for provider in ["claude", "openrouter", "openai", "groq", "custom-openai"] {
+            assert_eq!(writeup_spelling_hint(&pool, "m1", &model_cfg(provider)).await, None, "{provider}");
+        }
     }
 
     #[tokio::test]
