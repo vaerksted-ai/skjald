@@ -108,6 +108,9 @@ pub struct SessionView {
     /// The calendar event this was recorded for, when it was started from one.
     pub calendar_event: Option<CalendarEventLink>,
     pub lines: Vec<SessionLine>,
+    /// How many words the person has corrected in this meeting's transcript (what each corrected line
+    /// changed, added up). 0 when nothing was corrected; speaker-only corrections count nothing.
+    pub corrected_words: u32,
     pub speakers: Vec<SessionSpeaker>,
     /// The recording on disk. A host that plays it through a scope (Tauri's asset protocol)
     /// allows it before handing this to the UI.
@@ -270,6 +273,7 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
             .await
             .map_err(|e| format!("Failed to load the calendar event: {}", e))?,
         lines,
+        corrected_words: crate::dictionary::corrected_word_count(pool, meeting_id).await as u32,
         speakers,
         audio_bytes: audio_path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()),
         audio_path,

@@ -1248,6 +1248,9 @@ pub async fn write_outcome(
         Some(_) => summary_language,
         None => transcribed_language(&pool, &meeting_id).await,
     };
+    // The saved words and the names of the people in the meeting go to the model as spelling hints, so a
+    // name the person corrected once is written right in the next meeting's outcome too.
+    let writeup_hint = writeup_spelling_hint(&pool, &meeting_id).await;
     process_transcript(
         env,
         pool,
@@ -1257,11 +1260,22 @@ pub async fn write_outcome(
         Some(meeting_id),
         None,
         None,
-        None,
+        writeup_hint,
         Some(template.to_string()),
         summary_language,
     )
     .await
+}
+
+/// The spelling hint for a meeting's write-up: the saved words and the calendar attendees, or `None` when
+/// there are neither (the write-up is then exactly what it was before).
+async fn writeup_spelling_hint(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
+    let terms = crate::dictionary::prompt_terms(pool).await;
+    let attendees = match crate::database::repositories::recording_extras::CalendarEventLink::load(pool, meeting_id).await {
+        Ok(Some(link)) => link.attendees,
+        _ => Vec::new(),
+    };
+    crate::dictionary::compose_writeup_hint(&terms, &attendees)
 }
 
 #[cfg(test)]

@@ -146,6 +146,28 @@ pub fn line_edit_corrections(original: &str, corrected: &str, only_proper_nouns:
     out
 }
 
+/// How many words a correction changed in a line: for each stretch that differs, the longer of what was
+/// there and what it became (a swapped word counts 1, "cloud code" to "Claude Code" counts 2, an added or
+/// removed word counts 1). 0 when the text is the same. Unlike `line_edit_corrections` there is no size
+/// limit and no proper-noun filter: this counts the person's work, it does not decide what to learn.
+pub fn changed_words(original: &str, corrected: &str) -> usize {
+    if original == corrected {
+        return 0;
+    }
+    let before = line_words(original);
+    let after = line_words(corrected);
+    TextDiff::from_slices(&before, &after)
+        .ops()
+        .iter()
+        .map(|op| match *op {
+            DiffOp::Equal { .. } => 0,
+            DiffOp::Delete { old_len, .. } => old_len,
+            DiffOp::Insert { new_len, .. } => new_len,
+            DiffOp::Replace { old_len, new_len, .. } => old_len.max(new_len),
+        })
+        .sum()
+}
+
 fn tokenize(text: &str) -> Vec<&str> {
     text.split_whitespace()
         .map(|raw| raw.trim_matches(|c: char| !c.is_alphanumeric()))
@@ -244,5 +266,19 @@ mod tests {
         let before = "I think we should right this down.";
         let after = "I think we should write this down.";
         assert!(detect_corrections(before, after, "right").is_empty());
+    }
+
+    #[test]
+    fn changed_words_counts_the_words_a_correction_touched() {
+        assert_eq!(changed_words("same line", "same line"), 0);
+        // Only punctuation or case of the line's ends: words are compared as written, punctuation is dropped.
+        assert_eq!(changed_words("Hello there.", "Hello there"), 0);
+        assert_eq!(changed_words("ask cloud about it", "ask Claude about it"), 1);
+        assert_eq!(changed_words("ask cloud code about it", "ask Claude Code about it"), 2);
+        // Added and removed words count too.
+        assert_eq!(changed_words("met Bergmann", "met Bergmann today"), 1);
+        assert_eq!(changed_words("met Bergmann today", "met Bergmann"), 1);
+        // A rewrite counts what was rewritten, with no size limit.
+        assert_eq!(changed_words("one two three four five six", "alpha beta gamma delta epsilon zeta"), 6);
     }
 }
