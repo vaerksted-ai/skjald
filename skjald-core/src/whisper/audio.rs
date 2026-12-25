@@ -453,7 +453,9 @@ mod tests {
         let samples = tone(70.0, 0.3);
         let found = speech_segments(&samples, |_, _| true).unwrap();
         assert!(found.len() >= 3);
-        assert!(found.iter().all(|s| s.samples.len() <= (MAX_SEGMENT_SECONDS + 1) * SAMPLE_RATE as usize + 1));
+        // The cut is looked for up to 3 s either side of the limit, and a cut through sound keeps 1 s of overlap.
+        // On a steady tone every window is equally quiet, so where it lands differs between processors.
+        assert!(found.iter().all(|s| s.samples.len() <= (MAX_SEGMENT_SECONDS + 4) * SAMPLE_RATE as usize));
     }
 
     #[test]

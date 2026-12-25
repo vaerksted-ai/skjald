@@ -482,10 +482,11 @@ mod tests {
         let _g = ONE_AT_A_TIME.lock().await;
         let tmp = tempfile::tempdir().unwrap();
         let host = TestHost::new(tmp.path());
-        // No service address and no token at all.
+        // No token at all. A build with a service address baked in asks for a sign-in; one without cannot.
         let pool = test_pool().await;
         let err = download(host.as_ref(), &pool, &CancellationToken::new()).await.unwrap_err();
-        assert_eq!(err.code(), "failed", "{err:?}");
+        let want = if crate::cloud::account::DEFAULT_SERVICE_URL.is_empty() { "failed" } else { "sign_in" };
+        assert_eq!(err.code(), want, "{err:?}");
         // A service but a wrong token: the service answers 401.
         let url = serve(svc()).await;
         let pool = test_pool().await;

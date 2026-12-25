@@ -779,6 +779,7 @@ mod tests {
 
     #[test]
     fn missing_models_are_reported_missing() {
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         let models = list_whisper_models(dir.path());
         assert!(models.len() >= 12);

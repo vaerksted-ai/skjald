@@ -1037,7 +1037,10 @@ async fn the_professional_use_migration_adds_two_null_columns_and_changes_nothin
     seed(&pool).await;
     let old = snapshot(&pool).await;
 
-    crate::MIGRATOR.run(&pool).await.unwrap();
+    // Up to this migration only: later ones add columns of their own.
+    let through: Vec<_> = crate::MIGRATOR.iter().filter(|m| m.version <= THIS).cloned().collect();
+    let through_schema = Migrator { migrations: Cow::Owned(through), ignore_missing: false, locking: true, no_tx: false };
+    through_schema.run(&pool).await.unwrap();
     let new = snapshot(&pool).await;
     for (table, rows) in &old {
         let suffix = if table == "meetings" { "|NULL|NULL" } else { "" };
@@ -1046,6 +1049,6 @@ async fn the_professional_use_migration_adds_two_null_columns_and_changes_nothin
     }
     assert_eq!(new["app_settings"], old["app_settings"], "the migration writes no setting");
     assert!(!crate::professional::is_enabled(&pool).await, "off until a person turns it on");
-    crate::MIGRATOR.run(&pool).await.unwrap();
+    through_schema.run(&pool).await.unwrap();
     assert_eq!(snapshot(&pool).await, new, "a second run is a no-op");
 }
