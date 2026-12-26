@@ -7,6 +7,9 @@ struct SkjaldApp: App {
     @StateObject private var router = AppRouter()
 
     init() {
+        // Where the phone is, before anything can read "Where you record". An app has no LANG, so without this a
+        // German phone starts as Denmark and records with no consent hold. A country chosen in Settings still wins.
+        consentSetHostRegion(tag: Locale.current.region?.identifier ?? "")
         let store = TimelineStore()
         _store = StateObject(wrappedValue: store)
         // The watch's recordings arrive through WatchConnectivity, which wakes the app in the background

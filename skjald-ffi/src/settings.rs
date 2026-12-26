@@ -12,6 +12,14 @@ use skjald_core::settings::{
 
 use crate::{SkjaldCore, SkjaldError};
 
+/// Tells the core which country the device is in, so "Where you record" starts from it instead of Denmark: pass the
+/// phone's Region (`Locale.current.region?.identifier`, or a locale tag such as `de_DE`). Call once at launch, before the
+/// first recording. A country the person chose in Settings still wins. Anything with no country in it clears the hint.
+#[uniffi::export]
+pub fn consent_set_host_region(tag: String) {
+    consent::set_host_region(&tag);
+}
+
 impl SkjaldCore {
     fn data_dir(&self) -> PathBuf {
         use skjald_core::host::Host;
