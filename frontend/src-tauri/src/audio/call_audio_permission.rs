@@ -18,6 +18,10 @@
 //! unavailable we fall back to a persisted marker (`call_audio.requested_at` in
 //! `app_settings`), so "false and never asked" is `notRequested` and "asked" is `denied`.
 //!
+//! `TCCAccessPreflight` caches its first answer for the life of the process, so a grant given
+//! while the app runs would never be seen. The status is therefore read by a short-lived child
+//! copy of this executable (`PREFLIGHT_ARG`, handled first thing in `main`).
+//!
 //! iOS/iPadOS are mic-only and Windows/Linux have no such permission: `unsupported`.
 
 use crate::state::AppState;
@@ -109,9 +113,67 @@ mod tcc {
     }
 }
 
+/// Asks this process. Cached by TCC after the first call.
 #[cfg(target_os = "macos")]
 fn os_preflight() -> Preflight {
     tcc::audio_capture_preflight()
+}
+
+const PREFLIGHT_ARG: &str = "--preflight-call-audio";
+const EXIT_GRANTED: i32 = 10;
+const EXIT_DENIED: i32 = 11;
+const EXIT_UNKNOWN: i32 = 12;
+
+fn exit_code(preflight: Preflight) -> i32 {
+    match preflight {
+        Preflight::Granted => EXIT_GRANTED,
+        Preflight::Denied => EXIT_DENIED,
+        Preflight::Unknown => EXIT_UNKNOWN,
+    }
+}
+
+fn from_exit_code(code: Option<i32>) -> Option<Preflight> {
+    match code? {
+        EXIT_GRANTED => Some(Preflight::Granted),
+        EXIT_DENIED => Some(Preflight::Denied),
+        EXIT_UNKNOWN => Some(Preflight::Unknown),
+        _ => None,
+    }
+}
+
+/// Call first in `main`: if this process was started only to read the permission, answers
+/// with the exit code and never returns.
+pub fn answer_preflight_if_asked() {
+    if std::env::args().nth(1).as_deref() == Some(PREFLIGHT_ARG) {
+        std::process::exit(exit_code(os_preflight()));
+    }
+}
+
+/// The permission as it stands now, from a fresh process. Falls back to this process's
+/// (possibly cached) answer if the child cannot be run.
+#[cfg(target_os = "macos")]
+async fn fresh_preflight() -> Preflight {
+    let child = async {
+        let status = tokio::process::Command::new(std::env::current_exe().ok()?)
+            .arg(PREFLIGHT_ARG)
+            .kill_on_drop(true)
+            .status()
+            .await
+            .ok()?;
+        from_exit_code(status.code())
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(5), child).await {
+        Ok(Some(preflight)) => preflight,
+        _ => {
+            log::warn!("call_audio: could not read the permission in a child process");
+            os_preflight()
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn fresh_preflight() -> Preflight {
+    os_preflight()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -133,7 +195,7 @@ async fn current(state: &AppState) -> CallAudioPermission {
         return CallAudioPermission::from_status(CallAudioStatus::Unsupported);
     }
     let asked = requested_before(state).await;
-    CallAudioPermission::from_status(derive_status(SUPPORTED, os_preflight(), asked))
+    CallAudioPermission::from_status(derive_status(SUPPORTED, fresh_preflight().await, asked))
 }
 
 #[tauri::command]
@@ -212,6 +274,16 @@ mod tests {
     fn unknown_uses_marker() {
         assert_eq!(derive_status(true, Preflight::Unknown, false), CallAudioStatus::NotRequested);
         assert_eq!(derive_status(true, Preflight::Unknown, true), CallAudioStatus::Denied);
+    }
+
+    #[test]
+    fn preflight_survives_the_exit_code() {
+        for p in [Preflight::Granted, Preflight::Denied, Preflight::Unknown] {
+            assert_eq!(from_exit_code(Some(exit_code(p))), Some(p));
+        }
+        // A crash or an ordinary exit is no answer.
+        assert_eq!(from_exit_code(Some(0)), None);
+        assert_eq!(from_exit_code(None), None);
     }
 
     #[test]
