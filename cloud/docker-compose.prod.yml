@@ -154,6 +154,10 @@ services:
       BEDROCK_API_KEY: ${BEDROCK_API_KEY:-}
       BEDROCK_PRICE_IN_PER_MTOK_USD: ${BEDROCK_PRICE_IN_PER_MTOK_USD:-0}
       BEDROCK_PRICE_OUT_PER_MTOK_USD: ${BEDROCK_PRICE_OUT_PER_MTOK_USD:-0}
+      # Keys named by a TRANSCRIBE_ROUTES route's apiKeyEnv. Compose forwards only what is listed, so a route's key
+      # must be listed here (add a line for any other apiKeyEnv you use); production refuses to start without it.
+      AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
+      DA_ASR_KEY: ${DA_ASR_KEY:-}
       MIN_CLIENT_VERSIONS: ${MIN_CLIENT_VERSIONS:-}
       REQUIRE_CLIENT_HEADER: ${REQUIRE_CLIENT_HEADER:-0}
       # Sync (contract-v4-sync.md). OFF: the /v1/sync routes and the new /v1/devices routes are not mounted. Do not set to 1 before the owner decides hosting (EU, TODO(owner)).
