@@ -117,6 +117,61 @@ impl Drop for JobCount {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Limits: how long a meeting diarization takes on, and when it waits
+// ---------------------------------------------------------------------------
+
+/// Threads each sherpa model may use. Bounded so the job cannot take every core of a phone.
+pub const DIARIZATION_THREADS: i32 = 2;
+
+/// How long a take may be and still be diarized, by the device's reported memory. The whole file is
+/// decoded to one 16 kHz buffer (about 230 MB an hour) and the models need several times that again
+/// (est., not measured on a phone). Unknown memory (a desktop) gets the largest cap.
+pub fn max_diarization_secs(device_ram_mib: Option<u64>) -> f64 {
+    match device_ram_mib {
+        Some(m) if m < 5 * 1024 => 30.0 * 60.0,
+        Some(m) if m < 7 * 1024 => 60.0 * 60.0,
+        _ => 120.0 * 60.0,
+    }
+}
+
+/// What to do with a job right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Run,
+    /// The outcome model is generating: wait, never hold both in memory.
+    WaitForWriteUp,
+    /// Too long for this device: leave the speakers unnamed.
+    TooLong,
+}
+
+pub fn gate(duration_secs: f64, device_ram_mib: Option<u64>, writing_up: bool) -> Gate {
+    if duration_secs > max_diarization_secs(device_ram_mib) {
+        Gate::TooLong
+    } else if writing_up {
+        Gate::WaitForWriteUp
+    } else {
+        Gate::Run
+    }
+}
+
+static DEVICE_RAM_MIB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The host tells the core the device's reported memory (0 or never called: unknown).
+pub fn set_device_ram_mib(mib: u64) {
+    DEVICE_RAM_MIB.store(mib, Ordering::SeqCst);
+}
+
+fn device_ram_mib() -> Option<u64> {
+    match DEVICE_RAM_MIB.load(Ordering::SeqCst) {
+        0 => None,
+        n => Some(n),
+    }
+}
+
+/// How long a waiting job gives the write-up before it gives up (the speakers stay unnamed).
+const WRITE_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
 /// Reconciles crash-stale `diarization_status = 'running'` rows (the app quit mid-job) to `failed`.
 /// Call once at launch, before any job can start.
 pub async fn reconcile_stale_diarization_on_startup(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
@@ -599,6 +654,28 @@ pub async fn run_diarization(host: &dyn Host, pool: &SqlitePool, meeting_id: &st
         return Ok(0);
     }
 
+    // The length the transcript covers; a long take is left alone rather than decoded whole.
+    let (covered,): (Option<f64>,) = sqlx::query_as("SELECT MAX(audio_end_time) FROM transcripts WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to read the transcript: {}", e))?;
+    let duration = covered.unwrap_or(0.0);
+    let started = std::time::Instant::now();
+    loop {
+        match gate(duration, device_ram_mib(), crate::llm::builtin::is_generating()) {
+            Gate::Run => break,
+            Gate::TooLong => {
+                info!("Meeting {} is {:.0} s: too long to identify speakers on this device; leaving them unnamed", meeting_id, duration);
+                return Ok(skip(host, pool, meeting_id, "too_long").await);
+            }
+            Gate::WaitForWriteUp if started.elapsed() >= WRITE_UP_WAIT => {
+                return Ok(skip(host, pool, meeting_id, "write_up_busy").await);
+            }
+            Gate::WaitForWriteUp => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+        }
+    }
+
     if let Err(e) = MeetingsRepository::set_diarization_status(pool, meeting_id, "running").await {
         error!("Failed to set diarization_status = running for meeting {}: {}", meeting_id, e);
     }
@@ -618,6 +695,16 @@ pub async fn run_diarization(host: &dyn Host, pool: &SqlitePool, meeting_id: &st
         }
     }
     result
+}
+
+/// A refusal is not a failure: the take is complete, its speakers just stay unnamed. The status is
+/// `unavailable` (so nothing retries it) and no error is emitted.
+async fn skip(host: &dyn Host, pool: &SqlitePool, meeting_id: &str, reason: &str) -> usize {
+    if let Err(e) = MeetingsRepository::set_diarization_status(pool, meeting_id, "unavailable").await {
+        error!("Failed to set diarization_status = unavailable for meeting {}: {}", meeting_id, e);
+    }
+    host.emit("diarization-skipped", json!({ "meetingId": meeting_id, "reason": reason }));
+    0
 }
 
 /// The models are not on the device and could not be downloaded; the status is `unavailable`
@@ -765,9 +852,14 @@ mod offline {
             let config = OfflineSpeakerDiarizationConfig {
                 segmentation: OfflineSpeakerSegmentationModelConfig {
                     pyannote: OfflineSpeakerSegmentationPyannoteModelConfig { model: Some(seg_model_path.to_string_lossy().into_owned()) },
+                    num_threads: DIARIZATION_THREADS,
                     ..Default::default()
                 },
-                embedding: SpeakerEmbeddingExtractorConfig { model: Some(embed_model_path.to_string_lossy().into_owned()), ..Default::default() },
+                embedding: SpeakerEmbeddingExtractorConfig {
+                    model: Some(embed_model_path.to_string_lossy().into_owned()),
+                    num_threads: DIARIZATION_THREADS,
+                    ..Default::default()
+                },
                 clustering: FastClusteringConfig { num_clusters, threshold: 0.5 },
                 ..Default::default()
             };
@@ -848,6 +940,19 @@ pub fn spawn_after_save(host: std::sync::Arc<dyn Host>, pool: SqlitePool, meetin
 mod tests {
     use super::*;
     use crate::test_support::test_pool;
+
+    #[test]
+    fn long_takes_are_refused_by_device_memory_and_write_up_is_waited_for() {
+        let min = 60.0;
+        assert_eq!(gate(25.0 * min, Some(3800), false), Gate::Run);
+        assert_eq!(gate(35.0 * min, Some(3800), false), Gate::TooLong, "a 4 GB phone: 30 min");
+        assert_eq!(gate(50.0 * min, Some(5800), false), Gate::Run);
+        assert_eq!(gate(70.0 * min, Some(5800), false), Gate::TooLong, "a 6 GB phone: 60 min");
+        assert_eq!(gate(110.0 * min, Some(7600), false), Gate::Run);
+        assert_eq!(gate(130.0 * min, None, false), Gate::TooLong, "even a desktop has a cap");
+        assert_eq!(gate(10.0 * min, Some(7600), true), Gate::WaitForWriteUp);
+        assert_eq!(gate(500.0 * min, Some(7600), true), Gate::TooLong, "too long wins: it will never run");
+    }
 
     #[test]
     fn the_persons_count_is_used_and_auto_stays_auto() {
