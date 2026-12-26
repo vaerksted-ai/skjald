@@ -166,7 +166,11 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
   if (live[0]) {
     const sub = live[0];
     const tier = tiers.get(sub.tierId!)!;
-    const win = periodFor(sub.originalPurchaseDate, now);
+    // The window follows the BILLING period (period_start = the current paid period's start), not the first purchase: Apple keeps the original
+    // transaction when someone lapses and returns, and the allowance must restart on the day they pay again. While a late renewal is awaited
+    // (now past period_end, inside the tolerance) the window stays the last one instead of rolling over to a fresh allowance.
+    const at = now < sub.periodEnd ? now : new Date(Math.max(sub.periodStart.getTime(), sub.periodEnd.getTime() - 1));
+    const win = periodFor(sub.periodStart, at);
     // Words taken from the top-up balance do not count against the plan's own allowance: they are paid for twice otherwise.
     const u = await pool.query("SELECT COALESCE(sum(words - from_topup),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
     const bal = await pool.query(
