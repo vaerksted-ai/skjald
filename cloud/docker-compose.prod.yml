@@ -108,7 +108,7 @@ services:
       DEV_LOGIN_EMAILS: ${DEV_LOGIN_EMAILS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Skjald <skjald@vaerksted.ai>}
-      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes).
+      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes); set it to empty to use the trial tier (3 hours, Sign in with Apple accounts only).
       TRIAL_WORDS: ${TRIAL_WORDS:-0}
       WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
       # Speaker separation (CPU heavy; see DEPLOY.md). The diarizer works in DIARIZE_WINDOW_SECONDS (1200) windows, so memory follows the

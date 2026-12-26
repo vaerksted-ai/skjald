@@ -39,7 +39,7 @@ const Env = z.object({
   RESULT_TTL_HOURS: z.coerce.number().default(24),
 
   // --- contract v2: accounts, entitlement, quota (see docs/contract-v2.md) ---
-  // Usage is counted in WORDS (contract v3). TRIAL_WORDS unset: the `trial` row of the tiers table (10,000). Internal testers: TRIAL_WORDS=1000000.
+  // Usage is counted in WORDS (contract v3). TRIAL_WORDS unset: the `trial` row of the tiers table (27,000 words, 3 hours), for accounts signed in with Apple only. Internal testers: TRIAL_WORDS=1000000.
   TRIAL_WORDS: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().nonnegative().optional()),
   // Reservation at submit: audio minutes x this = estimated words.
   WORDS_PER_AUDIO_MINUTE: z.coerce.number().positive().default(150),
