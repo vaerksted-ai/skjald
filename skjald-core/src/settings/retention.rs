@@ -137,6 +137,40 @@ pub fn inside_roots(folder: &Path, roots: &[PathBuf]) -> bool {
         .any(|root| folder != root && folder.starts_with(&root))
 }
 
+/// Where a session's folder really is now. The database stores an absolute path, but the app's
+/// container path changes after a backup restore, a device migration or a reinstall, so the stored
+/// path can point at nothing. When it does not exist, the folder is looked up by its own name
+/// (title and start time) directly under each recordings root. Returns `None` when the folder
+/// cannot be found; never returns a path that is not strictly inside a root, and never a symlink.
+pub fn resolve_session_folder(stored: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
+    if stored.exists() {
+        return inside_roots(stored, roots).then(|| stored.to_path_buf());
+    }
+    let name = stored.file_name()?;
+    roots.iter().map(|r| r.join(name)).find(|candidate| {
+        std::fs::symlink_metadata(candidate).map(|m| m.is_dir() && !m.file_type().is_symlink()).unwrap_or(false)
+            && inside_roots(candidate, roots)
+    })
+}
+
+/// Real (non-symlink) folders directly under the roots, as `(name, path)`.
+pub fn folders_under_roots(roots: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else { continue };
+        for e in entries.flatten() {
+            let path = e.path();
+            let real_dir = std::fs::symlink_metadata(&path)
+                .map(|m| m.is_dir() && !m.file_type().is_symlink())
+                .unwrap_or(false);
+            if real_dir && inside_roots(&path, roots) {
+                out.push((e.file_name().to_string_lossy().to_string(), path));
+            }
+        }
+    }
+    out
+}
+
 /// Removes what Skjald writes into a session folder (audio, transcript and
 /// metadata files, checkpoints), then the folder if nothing else is left. Never
 /// a blind recursive delete of a path read from the database, and nothing
@@ -457,6 +491,37 @@ async fn delete_meeting_rows(pool: &SqlitePool, meeting_id: &str) -> Result<bool
 mod tests {
     use super::*;
     use crate::test_support::test_pool;
+
+    #[test]
+    fn resolves_a_folder_by_name_when_the_container_moved() {
+        let base = std::env::temp_dir().join(format!("skjald-resolve-{}", uuid::Uuid::new_v4()));
+        let root = base.join("new").join("skjald-recordings");
+        std::fs::create_dir_all(root.join("Standup_2026")).unwrap();
+        let stale = base.join("old").join("skjald-recordings").join("Standup_2026");
+        let found = resolve_session_folder(&stale, &[root.clone()]).unwrap();
+        assert_eq!(found.canonicalize().unwrap(), root.join("Standup_2026").canonicalize().unwrap());
+        // Present at its stored path: that one is used. Missing everywhere: None.
+        assert!(resolve_session_folder(&root.join("Standup_2026"), &[root.clone()]).is_some());
+        assert!(resolve_session_folder(&base.join("old").join("Other_2026"), &[root.clone()]).is_none());
+        // A stored path that exists but is outside the roots is refused, not re-pointed.
+        let elsewhere = base.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        assert!(resolve_session_folder(&elsewhere, &[root.clone()]).is_none());
+        // A root itself is never a session folder.
+        assert!(resolve_session_folder(&root, &[root.clone()]).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_by_the_same_name_is_not_followed() {
+        let base = std::env::temp_dir().join(format!("skjald-resolve-link-{}", uuid::Uuid::new_v4()));
+        let root = base.join("root");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("Standup_2026")).unwrap();
+        assert!(resolve_session_folder(&base.join("old").join("Standup_2026"), &[root]).is_none());
+    }
 
     async fn session(pool: &SqlitePool, id: &str, days_ago: i64, folder: &Path) {
         std::fs::create_dir_all(folder).unwrap();
