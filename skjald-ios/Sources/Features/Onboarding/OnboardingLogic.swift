@@ -180,15 +180,45 @@ enum FirstRun {
         return "This \(device.word) has \(gb) GB of memory, so it starts with the small speech model. The large one is under Settings, Models."
     }
 
+    /// The device class from the core (`device_class_info`, classes A to E by reported memory): D and E are too small to
+    /// process meetings on the device and get Cloud first, with the free allowance when the service grants one.
+    enum DeviceClass: String, Equatable {
+        case a = "A", b = "B", c = "C", d = "D", e = "E"
+
+        init?(letter: String) { self.init(rawValue: letter.uppercased()) }
+
+        /// Class D or E.
+        var isWeak: Bool { self == .d || self == .e }
+    }
+
+    /// Whether first run shows the "Skjald Cloud only" card: when plans are for sale (`PlanConfig.cloudPlansForSale`), and
+    /// always on a weak device, which has no other way to process a meeting.
+    static func cloudCardShown(cloudPlansForSale: Bool, deviceClass: DeviceClass?) -> Bool {
+        cloudPlansForSale || (deviceClass?.isWeak ?? false)
+    }
+
+    /// What a weak device is told on the "On this phone" card instead of the memory note: it still records, and imports
+    /// and short notes work, but the live transcript and write-up are not promised. nil on any other class.
+    static func weakDeviceNote(_ device: OnboardingDevice, deviceClass: DeviceClass?, deviceMib: UInt64?) -> String? {
+        guard let deviceClass, deviceClass.isWeak else { return nil }
+        let size = deviceMib.map { " (\(ModelDownloadRules.deviceGb(reportedMib: $0)) GB)" } ?? ""
+        return "This \(device.word)'s memory\(size) is too small to write up meetings on itself. It can record and import, and Skjald Cloud does the rest."
+    }
+
     /// `downloadMb` is the recommended speech model plus the Writer, from the core's model records (0 when
     /// unknown). `cloudPrice` is the store's localized price of Cloud 29, or nil until it has answered.
     /// `cloudOffered` is `PlanConfig.cloudPlansForSale`: off, the "Skjald Cloud only" card is not shown at all, so first
     /// run offers only "On this phone" and says nothing about Cloud or its price (CTO, 10 Dec 2026).
-    static func chooseCopy(_ device: OnboardingDevice, downloadMb: Double, cloudPrice: String?, cloudOffered: Bool = true, deviceMib: UInt64? = nil) -> ChoiceCopy {
+    static func chooseCopy(_ device: OnboardingDevice, downloadMb: Double, cloudPrice: String?, cloudOffered: Bool = true, deviceMib: UInt64? = nil, deviceClass: DeviceClass? = nil) -> ChoiceCopy {
         let word = device.word
         let size = formatMb(downloadMb)
         var download = size.isEmpty ? "Downloads the models in the background." : "Downloads about \(size) of models in the background."
-        if let note = memoryNote(device, deviceMib: deviceMib) { download += " " + note }
+        let isWeak = deviceClass?.isWeak ?? false
+        if let note = weakDeviceNote(device, deviceClass: deviceClass, deviceMib: deviceMib) ?? memoryNote(device, deviceMib: deviceMib) { download += " " + note }
+        let cloudBody = isWeak
+            ? "No download. This \(word) is too small to write up meetings itself, so Skjald Cloud does it. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
+            : "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
+        let showCloud = cloudCardShown(cloudPlansForSale: cloudOffered, deviceClass: deviceClass)
         return ChoiceCopy(
             title: "Where should Skjald do the work?",
             lede: "You can change this any time in Settings, or per meeting.",
@@ -203,9 +233,9 @@ enum FirstRun {
                     choice: .cloudOnly,
                     title: "Skjald Cloud only",
                     tag: priceTag(cloudPrice),
-                    body: "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
+                    body: cloudBody
                 ),
-            ].filter { cloudOffered || $0.choice != .cloudOnly },
+            ].filter { showCloud || $0.choice != .cloudOnly },
             hint: "Nothing is chosen for you. Pick one to continue.",
             continueLabel: "Continue"
         )

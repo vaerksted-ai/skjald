@@ -12,6 +12,7 @@
 
 pub mod builtin_ai;
 pub mod config;
+pub mod device_class;
 pub mod speech;
 
 use std::path::{Path, PathBuf};
@@ -123,8 +124,6 @@ pub fn reset_status(data_dir: &Path) -> Result<()> {
 /// The choice is its own setting on purpose: the process-on preference only knows Device and Cloud
 /// and refuses Cloud until a service is connected, which a person who just chose "Cloud only" does
 /// not have yet.
-// TODO(cloud): map `FIRST_RUN_CLOUD_ONLY` to the write-ups mode ("Cloud only") once that mode exists,
-// so a first Done opens the plan sheet and a subscriber starts on it.
 pub fn set_first_run_choice(data_dir: &Path, choice: &str) -> Result<()> {
     if choice != FIRST_RUN_PHONE && choice != FIRST_RUN_CLOUD_ONLY {
         return Err(anyhow!("Unknown first-run choice: {choice}"));
@@ -132,6 +131,28 @@ pub fn set_first_run_choice(data_dir: &Path, choice: &str) -> Result<()> {
     let mut status = load_status(data_dir).unwrap_or_default();
     status.first_run_choice = Some(choice.to_string());
     save_status(data_dir, &status)
+}
+
+/// [`set_first_run_choice`], and the write-ups mode that goes with it, so "Cloud only" is never a choice with no
+/// way to process anything: `FIRST_RUN_CLOUD_ONLY` stores the mode "cloud_only" (a recording then waits on the
+/// device and the app opens the plan sheet at the first Done), and the choice is also stored where
+/// `cloud::processing::default_mode` reads it. `FIRST_RUN_PHONE` puts the mode back to Device only if Cloud only was stored
+/// (a person who runs first run again); any other mode they chose in Settings is left alone.
+pub async fn apply_first_run_choice(pool: &SqlitePool, data_dir: &Path, choice: &str) -> Result<()> {
+    use crate::cloud::processing::{ProcessOn, FIRST_RUN_CHOICE_KEY, PROCESS_ON_KEY};
+    use crate::settings::kv::{get_setting, set_setting};
+    set_first_run_choice(data_dir, choice)?;
+    set_setting(pool, FIRST_RUN_CHOICE_KEY, choice).await.map_err(|e| anyhow!("Failed to save the first-run choice: {e}"))?;
+    if choice == FIRST_RUN_CLOUD_ONLY {
+        set_setting(pool, PROCESS_ON_KEY, ProcessOn::CloudOnly.as_str())
+            .await
+            .map_err(|e| anyhow!("Failed to save where processing happens: {e}"))?;
+    } else if get_setting(pool, PROCESS_ON_KEY).await.as_deref().and_then(ProcessOn::from_word) == Some(ProcessOn::CloudOnly) {
+        set_setting(pool, PROCESS_ON_KEY, ProcessOn::Device.as_str())
+            .await
+            .map_err(|e| anyhow!("Failed to save where processing happens: {e}"))?;
+    }
+    Ok(())
 }
 
 /// The saved first-run choice, or `None` while it has not been made.
@@ -348,6 +369,31 @@ mod tests {
         let raw: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(dir.path().join(STATUS_FILE)).unwrap()).unwrap();
         assert_eq!(raw["other"], 1);
+    }
+
+    #[tokio::test]
+    async fn choosing_cloud_only_stores_the_write_ups_mode_and_phone_undoes_only_that() {
+        use crate::cloud::processing::{self, ProcessOn};
+        use crate::settings::kv::set_setting;
+        let pool = crate::test_support::test_pool().await;
+        let dir = tempfile::tempdir().unwrap();
+
+        apply_first_run_choice(&pool, dir.path(), FIRST_RUN_CLOUD_ONLY).await.unwrap();
+        assert_eq!(first_run_choice(dir.path()).as_deref(), Some("cloud_only"));
+        assert_eq!(processing::load(&pool).await, ProcessOn::CloudOnly);
+
+        // First run again, this time on the phone: Cloud only goes back to Device.
+        apply_first_run_choice(&pool, dir.path(), FIRST_RUN_PHONE).await.unwrap();
+        assert_eq!(processing::load(&pool).await, ProcessOn::Device);
+
+        // A mode chosen in Settings is not overwritten by the phone choice.
+        set_setting(&pool, processing::PROCESS_ON_KEY, "cloud").await.unwrap();
+        apply_first_run_choice(&pool, dir.path(), FIRST_RUN_PHONE).await.unwrap();
+        assert_eq!(processing::load(&pool).await, ProcessOn::Cloud);
+
+        // Garbage is refused and changes nothing.
+        assert!(apply_first_run_choice(&pool, dir.path(), "laptop").await.is_err());
+        assert_eq!(processing::load(&pool).await, ProcessOn::Cloud);
     }
 
     #[test]

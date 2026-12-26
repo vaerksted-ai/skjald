@@ -29,6 +29,8 @@ struct PlanSheet: View {
 
     @State private var picked: SkjaldTier = .cloud29
     @State private var signedIn = false
+    /// What the service granted for free, once signed in (`PlanLogic.freeAllowanceLine`); nil says nothing.
+    @State private var freeLine: String?
     @State private var failedAfterSignIn = false
     @State private var working = false
     /// The nonce of the Apple sheet that is open: Apple holds its hash, the service gets this.
@@ -77,7 +79,11 @@ struct PlanSheet: View {
         .task {
             plans.clearNotice()
             await plans.refresh()
-            if let core = try? await store.coreHandle() { signedIn = await core.cloudStatus().signedIn }
+            if let core = try? await store.coreHandle() {
+                let status = await core.cloudStatus()
+                signedIn = status.signedIn
+                freeLine = PlanLogic.freeAllowanceLine(trialWordsLeft: status.signedIn ? status.trialWordsLeft : nil)
+            }
         }
         .onChange(of: plans.plan) { plan in if plan.isPaid && plans.notice == nil { dismiss() } }
         .onDisappear { allowance.clearBlockedReason() }
@@ -192,6 +198,13 @@ struct PlanSheet: View {
                 .clipShape(Capsule())
                 .opacity(canContinue ? 1 : 0.5)
                 .disabled(!canContinue)
+            if let freeLine {
+                Text(freeLine)
+                    .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+            }
             Text(PlanCopy.continueLine(picked, price: price, signedIn: signedIn))
                 .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
