@@ -181,7 +181,8 @@ enum FirstRun {
     }
 
     /// The device class from the core (`device_class_info`, classes A to E by reported memory): D and E are too small to
-    /// process meetings on the device and get Cloud first, with the free allowance when the service grants one.
+    /// process meetings on the device well, and say so plainly. They carry on on the phone; Cloud is offered to them
+    /// only once plans are for sale.
     enum DeviceClass: String, Equatable {
         case a = "A", b = "B", c = "C", d = "D", e = "E"
 
@@ -191,18 +192,20 @@ enum FirstRun {
         var isWeak: Bool { self == .d || self == .e }
     }
 
-    /// Whether first run shows the "Skjald Cloud only" card: when plans are for sale (`PlanConfig.cloudPlansForSale`), and
-    /// always on a weak device, which has no other way to process a meeting.
+    /// Whether first run shows the "Skjald Cloud only" card: only when plans are for sale (`PlanConfig.cloudPlansForSale`),
+    /// on every device class. A weak device is not steered to a plan sheet with nothing to buy (CTO, 26 Dec 2026).
     static func cloudCardShown(cloudPlansForSale: Bool, deviceClass: DeviceClass?) -> Bool {
-        cloudPlansForSale || (deviceClass?.isWeak ?? false)
+        cloudPlansForSale
     }
 
-    /// What a weak device is told on the "On this phone" card instead of the memory note: it still records, and imports
-    /// and short notes work, but the live transcript and write-up are not promised. nil on any other class.
-    static func weakDeviceNote(_ device: OnboardingDevice, deviceClass: DeviceClass?, deviceMib: UInt64?) -> String? {
+    /// What a weak device is told on the "On this phone" card instead of the memory note: it still records and imports,
+    /// but the live transcript and write-up are not promised. Skjald Cloud is named only when it is offered. nil on any
+    /// other class.
+    static func weakDeviceNote(_ device: OnboardingDevice, deviceClass: DeviceClass?, deviceMib: UInt64?, cloudOffered: Bool = true) -> String? {
         guard let deviceClass, deviceClass.isWeak else { return nil }
         let size = deviceMib.map { " (\(ModelDownloadRules.deviceGb(reportedMib: $0)) GB)" } ?? ""
-        return "This \(device.word)'s memory\(size) is too small to write up meetings on itself. It can record and import, and Skjald Cloud does the rest."
+        let rest = cloudOffered ? "It can record and import, and Skjald Cloud does the rest." : "It can record and import, but writing up a meeting here may be slow, and a long one may stop."
+        return "This \(device.word)'s memory\(size) is too small to write up meetings on itself. \(rest)"
     }
 
     /// `downloadMb` is the recommended speech model plus the Writer, from the core's model records (0 when
@@ -214,7 +217,7 @@ enum FirstRun {
         let size = formatMb(downloadMb)
         var download = size.isEmpty ? "Downloads the models in the background." : "Downloads about \(size) of models in the background."
         let isWeak = deviceClass?.isWeak ?? false
-        if let note = weakDeviceNote(device, deviceClass: deviceClass, deviceMib: deviceMib) ?? memoryNote(device, deviceMib: deviceMib) { download += " " + note }
+        if let note = weakDeviceNote(device, deviceClass: deviceClass, deviceMib: deviceMib, cloudOffered: cloudOffered) ?? memoryNote(device, deviceMib: deviceMib) { download += " " + note }
         let cloudBody = isWeak
             ? "No download. This \(word) is too small to write up meetings itself, so Skjald Cloud does it. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
             : "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."

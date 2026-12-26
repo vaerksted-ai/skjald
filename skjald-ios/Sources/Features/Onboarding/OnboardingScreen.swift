@@ -201,7 +201,7 @@ private struct ChooseView: View {
             Text(copy.hint)
                 .font(Theme.body(13)).lineHeight(1.45, size: 13)
                 .foregroundStyle(Theme.dim)
-            let ready = FirstRun.canContinue(model.selection)
+            let ready = FirstRun.canContinue(model.selection) && !model.choosing
             Button { model.confirmChoice() } label: {
                 Text(copy.continueLabel).frame(maxWidth: .infinity)
             }

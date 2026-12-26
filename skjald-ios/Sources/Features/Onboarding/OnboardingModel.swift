@@ -26,6 +26,8 @@ final class OnboardingModel: ObservableObject {
     @Published private(set) var choice: FirstRun.Choice?
     @Published private(set) var microphone: FirstRun.MicrophoneStatus = .notDetermined
     @Published private(set) var busy = false
+    /// True while Continue on the choose screen is saving the choice; the button is disabled so a second tap cannot run it twice.
+    @Published private(set) var choosing = false
     @Published var toast: OnboardingToast?
     /// The speech model plus the Writer, in MB, for "Downloads about {size}" (0 until the core answered).
     @Published private(set) var downloadMb: Double = 0
@@ -339,8 +341,12 @@ final class OnboardingModel: ObservableObject {
     /// screen again with nothing selected). On this phone starts the background download; Cloud only
     /// downloads nothing and the plan sheet opens later, at the first Done.
     func confirmChoice() {
-        guard let picked = selection, FirstRun.canContinue(picked), let core else { return }
-        Task { await self.applyChoice(picked, core: core) }
+        guard !choosing, let picked = selection, FirstRun.canContinue(picked), let core else { return }
+        choosing = true
+        Task {
+            await self.applyChoice(picked, core: core)
+            self.choosing = false
+        }
     }
 
     /// Saves the choice; "Cloud only" also stores the write-ups mode "cloud_only" in the core, so the first Done opens the
