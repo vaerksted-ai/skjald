@@ -236,7 +236,8 @@ final class RecordingModel: ObservableObject {
             dismissed: dismissedNotices,
             transcriptionFailures: transcriptionFailures,
             fallingBehind: transcriptionFallingBehind,
-            audioProblem: audioProblem
+            audioProblem: audioProblem,
+            deviceLoad: DeviceLoadReader.current
         )
     }
 

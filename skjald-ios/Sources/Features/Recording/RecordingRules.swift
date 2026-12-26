@@ -494,7 +494,21 @@ enum InterruptionCopy {
 
 // MARK: - Recovery states while recording
 
-enum RecordingNoticeKind: Hashable { case audio, storage, noisy, long, transcription, fallingBehind }
+enum RecordingNoticeKind: Hashable { case audio, storage, noisy, long, transcription, fallingBehind, deviceLoad }
+
+/// How hard the phone is working, from `ProcessInfo.thermalState` and Low Power Mode. Pure so the rules can be tested; the
+/// app reads the two values in `DeviceLoadReader` (RuntimeSafeguards.swift).
+struct DeviceLoad: Equatable {
+    /// `ProcessInfo.ThermalState` as 0 nominal, 1 fair, 2 serious, 3 critical.
+    let thermal: Int
+    let lowPower: Bool
+
+    static let normal = DeviceLoad(thermal: 0, lowPower: false)
+
+    /// Serious or critical heat, or Low Power Mode: do less work.
+    var reduced: Bool { thermal >= 2 || lowPower }
+    var hot: Bool { thermal >= 2 }
+}
 
 /// Why the audio is no longer being kept, while the take is still open on screen.
 enum AudioProblem: Equatable {
@@ -604,6 +618,20 @@ enum RecordingNotices {
         }
     }
 
+    /// Hot or in Low Power Mode. The take carries on; the phone is working less and the write-up waits.
+    static func deviceLoadNotice(_ load: DeviceLoad, device: String) -> RecordingNotice {
+        RecordingNotice(
+            kind: .deviceLoad,
+            tag: load.hot ? "Running hot" : "Low Power Mode",
+            title: load.hot ? "The \(device) is hot" : "Working a little slower",
+            body: load.hot
+                ? "Skjald is doing less so the \(device) can cool down. The audio is still being recorded, and the write-up waits until it has cooled."
+                : "Low Power Mode makes the \(device) slower. The audio is still being recorded, and the write-up waits until you turn it off.",
+            primary: "Got it",
+            secondary: nil
+        )
+    }
+
     static func storageLow(_ freeBytes: UInt64?) -> Bool {
         guard let freeBytes else { return false }
         return Double(freeBytes) < storageLowBytes
@@ -674,12 +702,14 @@ enum RecordingNotices {
         dismissed: Set<RecordingNoticeKind>,
         transcriptionFailures: Int = 0,
         fallingBehind: Bool = false,
-        audioProblem: AudioProblem? = nil
+        audioProblem: AudioProblem? = nil,
+        deviceLoad: DeviceLoad = .normal
     ) -> RecordingNotice? {
         guard recording else { return nil }
         if let audioProblem, audioProblem.endsTheTake || !dismissed.contains(.audio) { return audioNotice(audioProblem, device: device) }
         if transcriptionStalled(transcriptionFailures), !dismissed.contains(.transcription) { return transcriptionStalledNotice() }
         if fallingBehind, !dismissed.contains(.fallingBehind) { return fallingBehindNotice() }
+        if deviceLoad.reduced, !dismissed.contains(.deviceLoad) { return deviceLoadNotice(deviceLoad, device: device) }
         if storageLow(freeBytes), !dismissed.contains(.storage), let freeBytes { return storage(freeBytes: freeBytes, device: device) }
         if longRecording(seconds), !dismissed.contains(.long) { return long(batteryLevel: batteryLevel, device: device) }
         if hardToHear(confidences), !dismissed.contains(.noisy) { return noisy(device: device) }
