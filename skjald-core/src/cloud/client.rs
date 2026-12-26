@@ -537,6 +537,7 @@ mod tests {
             source: "mac".into(),
             summary_language: None,
             speaker_count: None,
+            attendees: vec![],
         }
     }
 

@@ -126,6 +126,7 @@ pub async fn transcribe_in_cloud_with(
         source: device_source(from_watch).to_string(),
         summary_language,
         speaker_count: None,
+        attendees: Vec::new(),
     };
     let result = run_to_completion(
         processor,
