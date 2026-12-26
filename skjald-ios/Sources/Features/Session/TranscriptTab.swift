@@ -74,6 +74,13 @@ struct TranscriptTab: View {
                     .foregroundStyle(Theme.dim)
                     .padding(.top, 16)
             }
+
+            if let corrected = SessionLogic.correctedWordsLine(session.correctedWords) {
+                Text(corrected)
+                    .font(Theme.body(13)).leading(13, 1.5)
+                    .foregroundStyle(Theme.dim)
+                    .padding(.top, 4)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .transition(.opacity)
