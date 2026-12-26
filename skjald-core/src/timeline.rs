@@ -72,6 +72,9 @@ pub struct TimelineSession {
     /// RFC3339, when the write-up was marked Reviewed. Only filled while Professional use is on; with it on, `None`
     /// means Draft.
     pub reviewed_at: Option<String>,
+    /// Professional use: the meeting is marked sensitive. Only true while Professional use is on, so with it off nothing
+    /// is hidden. The title stays as it is here; the app shows a neutral label in lists and notifications.
+    pub sensitive: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -99,6 +102,7 @@ struct TimelineRow {
     transcription_language: Option<String>,
     subject: Option<String>,
     reviewed_at: Option<String>,
+    sensitive: bool,
 }
 
 /// The codes in `meetings.transcription_language`, in the order they were heard; empty when not known.
@@ -205,7 +209,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                       AND d.event_type IN ('outcome.created', 'outcome.updated')
                     ORDER BY d.delivered_at DESC, d.updated_at DESC
                     LIMIT 1) AS last_sent_to,
-                m.transcription_language, m.subject, m.reviewed_at
+                m.transcription_language, m.subject, m.reviewed_at, m.sensitive
          FROM meetings m
          LEFT JOIN summary_processes sp ON sp.meeting_id = m.id
          WHERE (?1 IS NULL OR m.id = ?1)",
@@ -245,6 +249,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                     last_sent_to: row.last_sent_to,
                     subject: row.subject.filter(|_| professional),
                     reviewed_at: row.reviewed_at.filter(|_| professional),
+                    sensitive: row.sensitive && professional,
                 },
             )
         })
@@ -278,6 +283,7 @@ mod tests {
             transcription_language: None,
             subject: None,
             reviewed_at: None,
+            sensitive: false,
         }
     }
 

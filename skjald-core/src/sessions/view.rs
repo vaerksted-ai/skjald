@@ -121,6 +121,8 @@ pub struct SessionView {
     pub subject: Option<String>,
     /// Professional use: when the write-up was marked Reviewed. Empty while the switch is off or the write-up is a draft.
     pub reviewed_at: Option<String>,
+    /// Professional use: the meeting is marked sensitive. False while the switch is off.
+    pub sensitive: bool,
 }
 
 pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionView, String> {
@@ -277,5 +279,6 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
         diarization_running: meeting.diarization_status == "running",
         subject: timeline.subject,
         reviewed_at: timeline.reviewed_at,
+        sensitive: timeline.sensitive,
     })
 }

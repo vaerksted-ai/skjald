@@ -233,7 +233,9 @@ enum SystemOutcomeCopy {
         return line.prefix(1).uppercased() + line.dropFirst() + "."
     }
 
-    static func compose(title: String, decisions: Int, actions: Int) -> (title: String, body: String) {
+    /// A sensitive meeting (Professional use) is named by neither its title nor its counts: "A sensitive meeting is written up".
+    static func compose(title: String, decisions: Int, actions: Int, sensitive: Bool = false) -> (title: String, body: String) {
+        if sensitive { return ("A sensitive meeting is written up", "Open it to read it.") }
         let counts = countsLine(decisions: decisions, actions: actions)
         return ("\(title) is written up", counts.isEmpty ? "Open it to read it." : counts)
     }
