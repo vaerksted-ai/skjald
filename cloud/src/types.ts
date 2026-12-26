@@ -9,6 +9,9 @@ export const JobRequest = z.object({
   source: z.enum(["iphone", "ipad", "mac", "watch"]),
   // The meeting's summary language; absent lets the model follow the transcript.
   summaryLanguage: z.string().max(40).optional(),
+  // How many people the person said were in the room. A cap on the voices kept, never a target:
+  // absent lets the service work it out. The app's ceiling is ten, so more than that changes nothing.
+  speakerCount: z.number().int().positive().max(20).optional(),
   // Speaker diarization in the service (contract v3). false: skip it, every line's speaker stays null.
   diarize: z.boolean().default(true),
 });

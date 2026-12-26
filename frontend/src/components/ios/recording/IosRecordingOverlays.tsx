@@ -158,7 +158,7 @@ export function IosConsentView({
               if (ready && confirm.enabled) onConfirm();
             }}
             className={`min-h-14 py-2 flex-1 rounded-full text-[1rem] font-semibold transition-transform active:scale-[0.98] ${
-              ready && confirm.enabled ? 'bg-sunset text-on-sunset shadow-pill' : 'cursor-not-allowed bg-fg/[0.08] text-dim'
+              ready && confirm.enabled ? 'bg-sunset-deep text-on-sunset shadow-pill' : 'cursor-not-allowed bg-fg/[0.08] text-dim'
             }`}
           >
             {ready ? confirm.label : 'Starting…'}

@@ -139,11 +139,13 @@ CREATE TABLE organization_domains (
   {
     version: 205,
     name: "entry_tier",
-    // The 10 kr entry plan, bought through the App Store product 3004 (ASSUMED id, see APPLE_PRODUCT_TIERS). It ranks between
-    // the trial and Personal Cloud, so the ranks above it move up by one. rank is UNIQUE and checked row by row, so the shift
-    // goes through an offset (a single `rank = rank + 1` can hit a row that has not moved yet). Shifting by rank, not by id,
-    // keeps this step valid on a database where 201 has not renamed the paid tiers yet. The 18,000 words (2 h at 150 words a
-    // minute) and the name are PLACEHOLDERS the owner will change (an UPDATE is enough).
+    // The entry plan: Minimum at 19 kr (renamed and repriced from 10 kr on 20 Nov 2026), bought through App Store product 3004
+    // (ASSUMED id, see APPLE_PRODUCT_TIERS). The CCO retired it for sale on 16 Dec 2026, so no surface or price map sells it;
+    // the row stays because a subscription that points at it must still resolve. It ranks between the trial and Personal Cloud,
+    // so the ranks above it move up by one. rank is UNIQUE and checked row by row, so the shift goes through an offset (a single
+    // `rank = rank + 1` can hit a row that has not moved yet). Shifting by rank, not by id, keeps this step valid on a database
+    // where 201 has not renamed the paid tiers yet. The 18,000 words (2 h at 150 words a minute) and the name are PLACEHOLDERS
+    // the owner will change (an UPDATE is enough).
     sql: `
 UPDATE tiers SET rank = rank + 100 WHERE rank >= 1;
 UPDATE tiers SET rank = rank - 99 WHERE rank >= 101;
@@ -206,5 +208,19 @@ ALTER TABLE topups ADD COLUMN IF NOT EXISTS refunded_at timestamptz;
 ALTER TABLE topups ADD COLUMN IF NOT EXISTS payment_intent text;
 ALTER TABLE topups ADD COLUMN IF NOT EXISTS absorbed_words bigint NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS topups_payment_intent ON topups (payment_intent) WHERE payment_intent IS NOT NULL;`,
+  },
+  {
+    version: 210,
+    name: "cloud_unlimited_tier",
+    // Cloud Unlimited, 149 kr a month incl VAT (Sebastian, 17 Dec 2026). It reads as unlimited everywhere a person looks; the fair-use line is
+    // 60 hours a month, enforced here as words: 60 hours at 150 words a minute (the server's WORDS_PER_AUDIO_MINUTE) is 540,000 words. Past it
+    // the job is refused like any plan past its allowance, and the app falls back to the device. rank decides which plan wins when an account
+    // holds two, so the row sits by allowance, between Business (170,000) and Pro (1,000,000). rank is UNIQUE and checked row by row, so the
+    // rows that move go through an offset first (a direct shift can hit a row that has not moved yet).
+    sql: `
+UPDATE tiers SET rank = rank + 100 WHERE rank >= 6;
+INSERT INTO tiers (id, name, words_per_period, rank) VALUES ('cloudunlimited', 'Cloud Unlimited', 540000, 6);
+UPDATE tiers SET rank = 7 WHERE id = 'pro';
+UPDATE tiers SET rank = 8 WHERE id = 'enterprise';`,
   },
 ];

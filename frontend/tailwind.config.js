@@ -64,6 +64,9 @@ module.exports = {
   			dim: 'rgb(var(--dim) / <alpha-value>)',
   			dimmer: 'rgb(var(--dimmer) / <alpha-value>)',
   			pink: 'rgb(var(--pink) / <alpha-value>)',
+  			// A pink fill that carries white text (destructive buttons): #BE2873 in both
+  			// themes, 5.61:1. `pink` itself is 3.04:1 against white in dark.
+  			'pink-solid': 'rgb(var(--pink-solid) / <alpha-value>)',
   			cyan: 'rgb(var(--cyan) / <alpha-value>)',
   			rule: 'var(--rule)',
   			'seg-on': 'var(--seg-on)',

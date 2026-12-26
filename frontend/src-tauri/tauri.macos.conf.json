@@ -3,7 +3,7 @@
     "app": {
         "windows": [
             {
-                "title": "skjald",
+                "title": "Skjald",
                 "width": 1240,
                 "height": 812,
                 "minWidth": 960,

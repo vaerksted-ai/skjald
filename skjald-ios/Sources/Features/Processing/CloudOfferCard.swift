@@ -49,7 +49,7 @@ struct CloudOfferCard: View {
                             Text("Use Cloud for this one")
                                 .font(Theme.body(14, weight: .semibold)).foregroundStyle(Color.white)
                                 .padding(.horizontal, 20).frame(minHeight: 44)
-                                .background(Capsule().fill(Theme.sunset))
+                                .background(Capsule().fill(Theme.sunsetDeep))
                         }
                         Button { Task { await keepOnPhone() } } label: {
                             Text("Keep on phone")

@@ -273,7 +273,9 @@ final class SessionModel: ObservableObject {
             guard reprocessing != nil else { return }
             reprocessing = nil
             toast = nil
-            showToast("The recording could not be transcribed again", detail: payload["error"] as? String)
+            let reason = payload["error"] as? String
+            diagNote(category: "session", message: "transcribe again failed: \(reason ?? "")")
+            showToast("The recording could not be transcribed again", detail: reason.map { FailureText.clause($0) })
         default:
             break
         }

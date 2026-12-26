@@ -113,7 +113,7 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row, 
 
     // Speakers come from the audio itself, in parallel with transcription. A failure or a null result never fails the job.
     const diarizing = wantsSpeakers
-      ? diarize(row.audio_path, { durationSeconds: seconds, signal }).catch((e) => {
+      ? diarize(row.audio_path, { durationSeconds: seconds, signal, speakerCount: req.speakerCount ?? null }).catch((e) => {
           if (!signal.aborted) log("warn", "diarize_failed", { id: row.id, error: (e as Error).message });
           return null;
         })

@@ -536,6 +536,7 @@ mod tests {
             markers_ms: vec![1500],
             source: "mac".into(),
             summary_language: None,
+            speaker_count: None,
         }
     }
 

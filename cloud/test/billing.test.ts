@@ -204,8 +204,9 @@ describe("migrations", () => {
       { id: "personal", words_per_period: 70000, rank: 3 },
       { id: "cloud59", words_per_period: 81000, rank: 4 },
       { id: "business", words_per_period: 170000, rank: 5 },
-      { id: "pro", words_per_period: 1000000, rank: 6 },
-      { id: "enterprise", words_per_period: 5000000, rank: 7 },
+      { id: "cloudunlimited", words_per_period: 540000, rank: 6 },
+      { id: "pro", words_per_period: 1000000, rank: 7 },
+      { id: "enterprise", words_per_period: 5000000, rank: 8 },
     ]);
   });
 });
@@ -394,7 +395,7 @@ describe("the entry tier", () => {
   });
   it("ranks between the trial and Personal Cloud, so a higher live plan wins", async () => {
     const ranks = await pool.query("SELECT id FROM tiers ORDER BY rank");
-    expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "cloud29", "personal", "cloud59", "business", "pro", "enterprise"]);
+    expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "cloud29", "personal", "cloud59", "business", "cloudunlimited", "pro", "enterprise"]);
     const a = await newAccount();
     await subscribe(a, "p.entry");
     await subscribe(a, "p.personal");

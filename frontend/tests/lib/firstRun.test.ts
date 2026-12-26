@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   EMPTY_HOME,
@@ -268,8 +270,25 @@ describe('first run progress and copy fixes', () => {
     expect(welcomeProgress('watch', true)).toEqual({ step: 5, of: 5, label: 'Step 5 of 5' });
   });
 
-  test('uploads and the microphone permission are said as designed', () => {
+  test('the upload promise names the outside model on a desktop, where Settings offers one', () => {
+    for (const device of ['mac', 'other'] as const) {
+      const copy = welcomeCopy(device);
+      expect(copy.body).toEndWith(
+        'Nothing is uploaded unless you turn on Skjald Cloud or choose an outside model for the write-up.',
+      );
+      expect(copy.permissions.body).toEndWith(
+        'Audio never leaves it unless you turn on Skjald Cloud. An outside model for the write-up only receives the transcript text.',
+      );
+    }
+    // The phones have no model picker, so the promise there stays unconditional.
     expect(welcomeCopy('iphone').body).toEndWith('Nothing is uploaded unless you turn on Skjald Cloud.');
+    expect(welcomeCopy('ipad').permissions.body).toEndWith('Audio never leaves it unless you turn on Skjald Cloud.');
+  });
+
+  test('the microphone purpose string names the outside model too', () => {
+    const plist = readFileSync(join(__dirname, '../../src-tauri/Info.plist'), 'utf8');
+    const mic = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1];
+    expect(mic).toContain('outside model');
   });
 
   test('iPhone and iPad calendar screen has no Google/Outlook button text and no Not now (it is one Continue)', () => {

@@ -184,6 +184,16 @@ describe("over-splitting", () => {
     expect(new Set(out.segments.map((s) => s.speaker)).size).toBe(MAX_SPEAKERS);
   });
 
+  it("the person's count caps the voices kept, and auto leaves them alone", () => {
+    // Six clusters of 100 s each: none is a sliver, so only the person's number can fold them.
+    const segs = Array.from({ length: 6 }, (_, i) => ({ start: i * 100, end: i * 100 + 100, speaker: i }));
+    const emb = new Map<number, number[]>(segs.map((s, i) => [i, [Math.cos(i), Math.sin(i), 0]]));
+    expect(new Set(absorbSliverClusters(segs, emb).segments.map((s) => s.speaker)).size).toBe(6);
+    const capped = finishResult(segs, emb, 3);
+    expect(capped.speakers.length).toBe(3);
+    expect(capped.speakers.reduce((n, s) => n + s.seconds, 0)).toBeCloseTo(600, 0);
+  });
+
   it("keeps a third person who really spoke (over two minutes) in a long recording", () => {
     const segs = [
       { start: 0, end: 3000, speaker: 0 },

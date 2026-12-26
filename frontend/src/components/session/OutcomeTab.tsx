@@ -203,7 +203,7 @@ function LinkMeetingCard({ meetingId, linked, onLinked }: { meetingId: string; l
           type="button"
           disabled={busy}
           onClick={() => void link()}
-          className="press min-h-11 rounded-full bg-sunset px-[22px] text-[0.875rem] font-semibold text-on-sunset disabled:opacity-50"
+          className="press min-h-11 rounded-full bg-sunset-deep px-[22px] text-[0.875rem] font-semibold text-on-sunset disabled:opacity-50"
         >
           Link it
         </button>

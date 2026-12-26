@@ -263,6 +263,11 @@ async fn run_retranscription<R: Runtime>(
                 summary_language: None,
                 vocabulary: Vec::new(),
                 markers_ms: Vec::new(),
+                speaker_count: crate::record_flow::cloud_process::expected_speaker_count(
+                    state.db_manager.pool(),
+                    &meeting_id,
+                )
+                .await,
             };
             let out = crate::record_flow::cloud_process::run_job(
                 &processor,

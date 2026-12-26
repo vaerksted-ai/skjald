@@ -92,7 +92,7 @@ struct TimelineRow {
     sent: bool,
     processed_on: Option<String>,
     /// True when nothing on this meeting says its audio, transcript or write-up ever went to Skjald
-    /// Cloud: no cloud result, job, wait or "use Cloud" answer, and it was made on this device.
+    /// Cloud: no cloud result, upload, job, wait or "use Cloud" answer, and it was made on this device.
     never_in_cloud: bool,
     last_sent_to: Option<String>,
     /// `meetings.transcription_language`: "da", or "da,en" when auto-detect heard several.
@@ -191,6 +191,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                 ) AS sent,
                 m.processed_on,
                 (m.cloud_processed_at IS NULL
+                    AND m.cloud_upload_started_at IS NULL
                     AND m.cloud_choice IS NOT 1
                     AND m.cloud_wait_reason IS NULL
                     AND m.write_on_phone IS NULL
@@ -448,10 +449,11 @@ mod tests {
         meeting(&pool, "notes", "recording").await;
         completed(&pool, "notes").await;
         // Every kind of trace that Cloud had a hand in.
-        for id in ["processed", "chose", "waiting", "phone", "job", "result", "synced"] {
+        for id in ["processed", "upload", "chose", "waiting", "phone", "job", "result", "synced"] {
             meeting(&pool, id, "recording").await;
         }
         sqlx::query("UPDATE meetings SET cloud_processed_at = '2026-12-01T00:00:00Z' WHERE id = 'processed'").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE meetings SET cloud_upload_started_at = '2026-12-01T00:00:00Z' WHERE id = 'upload'").execute(&pool).await.unwrap();
         sqlx::query("UPDATE meetings SET cloud_choice = 1 WHERE id = 'chose'").execute(&pool).await.unwrap();
         sqlx::query("UPDATE meetings SET cloud_wait_reason = 'offline' WHERE id = 'waiting'").execute(&pool).await.unwrap();
         sqlx::query("UPDATE meetings SET write_on_phone = 1 WHERE id = 'phone'").execute(&pool).await.unwrap();
@@ -473,9 +475,40 @@ mod tests {
         for id in ["recording", "import", "watch", "notes"] {
             assert_eq!(on(id).as_deref(), Some("device"), "{id}");
         }
-        for id in ["processed", "chose", "waiting", "phone", "job", "result", "synced"] {
+        for id in ["processed", "upload", "chose", "waiting", "phone", "job", "result", "synced"] {
             assert_eq!(on(id), None, "{id}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_cancelled_upload_never_claims_the_device() {
+        let pool = crate::test_support::test_pool().await;
+        // The `cloud_jobs` row is cleared when a job fails or is cancelled (and "transcribe again"
+        // keeps no row at all), so the upload mark is what still says Cloud touched the meeting.
+        for id in ["failed", "cancelled", "untouched"] {
+            meeting(&pool, id, "recording").await;
+            completed(&pool, id).await;
+        }
+        crate::cloud::processing::mark_cloud_upload_started(&pool, "failed").await;
+        crate::cloud::processing::mark_cloud_upload_started(&pool, "cancelled").await;
+
+        let t = load_timeline(&pool).await.unwrap();
+        let on = |id: &str| t.iter().find(|s| s.id == id).unwrap().processed_on.clone();
+        assert_eq!(on("failed"), None);
+        assert_eq!(on("cancelled"), None);
+        assert_eq!(on("untouched").as_deref(), Some("device"));
+    }
+
+    #[tokio::test]
+    async fn the_upload_mark_keeps_the_first_moment() {
+        let pool = crate::test_support::test_pool().await;
+        meeting(&pool, "m", "recording").await;
+        crate::cloud::processing::mark_cloud_upload_started(&pool, "m").await;
+        let first: Option<String> = sqlx::query_scalar("SELECT cloud_upload_started_at FROM meetings WHERE id = 'm'").fetch_one(&pool).await.unwrap();
+        assert!(first.is_some(), "the mark was written");
+        crate::cloud::processing::mark_cloud_upload_started(&pool, "m").await;
+        let again: Option<String> = sqlx::query_scalar("SELECT cloud_upload_started_at FROM meetings WHERE id = 'm'").fetch_one(&pool).await.unwrap();
+        assert_eq!(first, again, "a second upload keeps the first moment");
     }
 
     #[tokio::test]
