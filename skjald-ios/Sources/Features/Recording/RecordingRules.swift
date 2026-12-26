@@ -6,6 +6,20 @@ import Foundation
 // lib/consentWording.ts, lib/recordingNotices.ts, lib/interruptionCopy.ts.
 // Every user-visible string is the web's, verbatim.
 
+// MARK: - Screen awake
+
+/// Whether the phone should be kept from auto-locking. Recording on the device runs the speech model on the GPU, and
+/// iOS refuses GPU work to an app that is not in front, so a locked screen stops the live text and the person comes
+/// back to a partial transcript (release review 02, "Locked-screen meetings"). Holding the screen awake keeps it going.
+/// A Cloud meeting only records, needs no GPU and may sleep. The press of the side button still locks it: this only
+/// stops the idle timer.
+enum ScreenAwake {
+    /// `takeInProgress`: a take is starting, live or being saved. `recordsOnDevice`: the speech runs on this phone.
+    static func holds(takeInProgress: Bool, recordsOnDevice: Bool) -> Bool {
+        takeInProgress && recordsOnDevice
+    }
+}
+
 // MARK: - Clock and spoken duration
 
 enum RecordingClock {
