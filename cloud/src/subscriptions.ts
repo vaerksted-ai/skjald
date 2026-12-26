@@ -62,7 +62,7 @@ const txEnd = (tx: VerifiedTransaction) => tx.expiresAt ?? FOREVER;
 
 export type BindResult =
   | { ok: true; subscription: Subscription }
-  | { ok: false; reason: "bound_elsewhere" | "token_mismatch" | "already_subscribed" };
+  | { ok: false; reason: "bound_elsewhere" | "token_mismatch" };
 
 /** Another subscription of this account that currently gives access (either provider), other than `exceptOriginalTransactionId`. */
 export async function otherLiveSubscription(db: Db, accountId: string, exceptOriginalTransactionId: string | null, now: Date): Promise<Subscription | null> {
@@ -90,11 +90,12 @@ export async function bindTransaction(pool: Pool, cfg: Config, accountId: string
       await client.query("ROLLBACK");
       return { ok: false, reason: "bound_elsewhere" };
     }
-    // One paid plan at a time, across both stores: a second live subscription would be paid for twice and only the higher tier used.
-    // (A re-bind of the same subscription, and a resubscribe on the same original transaction, are not "second".)
-    if (!tx.revoked && txEnd(tx) > now && (await otherLiveSubscription(client, accountId, tx.originalTransactionId, now))) {
-      await client.query("ROLLBACK");
-      return { ok: false, reason: "already_subscribed" };
+    // One paid plan at a time is enforced BEFORE payment (Stripe checkout answers 409). Here the person has already been charged by StoreKit,
+    // so the transaction is bound anyway: refusing would leave someone who paid with nothing. The account's effective plan is the highest-ranked
+    // live subscription (tiers.standing), never the sum of both, and the double payment is logged for support (a refund is the remedy).
+    if (!tx.revoked && txEnd(tx) > now) {
+      const other = await otherLiveSubscription(client, accountId, tx.originalTransactionId, now);
+      if (other) log("warn", "double_subscription", { accountId, subscription: tx.originalTransactionId, provider: "apple", otherSubscription: other.originalTransactionId, otherProvider: other.provider, via: "bind" });
     }
     const fresh: Pick<Fields, "status" | "periodStart" | "periodEnd" | "productId" | "willRenew" | "nextProductId"> = {
       status: tx.revoked ? "revoked" : txEnd(tx) > now ? "active" : "expired",
@@ -252,6 +253,10 @@ export async function applyNotification(pool: Pool, cfg: Config, n: VerifiedNoti
       lastNotificationAt: n.signedDate,
     });
     if (!ok) log("warn", "apple_notification_owner_conflict", { type: n.type });
+    else if (accountId && status === "active") {
+      const other = await otherLiveSubscription(client, accountId, tx.originalTransactionId, now);
+      if (other) log("warn", "double_subscription", { accountId, subscription: tx.originalTransactionId, provider: "apple", otherSubscription: other.originalTransactionId, otherProvider: other.provider, via: "notification" });
+    }
     await client.query("COMMIT");
     return "applied";
   } catch (e) {

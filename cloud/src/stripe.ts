@@ -296,7 +296,10 @@ export async function applyEvent(
       [accountId, f.originalTransactionId, f.productId, f.tierId, f.status, f.originalPurchaseDate, f.periodStart, f.periodEnd, f.willRenew, f.environment, new Date(event.created * 1000)],
     );
     // The webhook cannot refuse a payment that already happened: say so loudly, so a person can refund the duplicate.
-    if (f.status === "active" && (await otherLiveSubscription(client, accountId, f.originalTransactionId, new Date()))) log("warn", "double_subscription", { accountId, subscription: f.originalTransactionId });
+    if (f.status === "active") {
+      const other = await otherLiveSubscription(client, accountId, f.originalTransactionId, new Date());
+      if (other) log("warn", "double_subscription", { accountId, subscription: f.originalTransactionId, provider: "stripe", otherSubscription: other.originalTransactionId, otherProvider: other.provider, via: "stripe_webhook" });
+    }
     await client.query("COMMIT");
     return "recorded";
   } catch (e) {

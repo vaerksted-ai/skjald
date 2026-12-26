@@ -174,18 +174,25 @@ describe("S2: a second active subscription is refused", () => {
     await pool.query("UPDATE subscriptions SET status = 'revoked' WHERE original_transaction_id = $1", [sid]);
     expect((await ask()).status).toBe(200);
   });
-  it("binding an App Store transaction is refused (409 already_subscribed) while a card plan is live; the same plan can be bound again", async () => {
+  it("an App Store transaction already paid for is bound even while a card plan is live: effective plan is the highest rank, not the sum, and it is logged", async () => {
     const u = await signedIn();
-    await insertSub(u.id, { ...live, provider: "stripe" });
-    const put = (orig: string) => app().request("/v1/entitlements/apple", { method: "PUT", headers: u.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig, product: "p.cloud29", token: u.tok }) }) });
-    const r = await put("orig-second");
-    expect(r.status).toBe(409);
-    expect(await r.json()).toMatchObject({ code: "already_subscribed" });
-    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'orig-second'")).rowCount).toBe(0);
-    // With no other live plan, binding works, and a restore of the same transaction is not "a second one".
-    const w = await signedIn();
-    expect((await app().request("/v1/entitlements/apple", { method: "PUT", headers: w.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig: "orig-w", product: "p.cloud29", token: w.tok }) }) })).status).toBe(200);
-    expect((await app().request("/v1/entitlements/apple", { method: "PUT", headers: w.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig: "orig-w", product: "p.cloud29", token: w.tok }) }) })).status).toBe(200);
+    await insertSub(u.id, { ...live, provider: "stripe", tier: "cloud29" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const put = (orig: string, product: string) => app().request("/v1/entitlements/apple", { method: "PUT", headers: u.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig, product, token: u.tok }) }) });
+    const r = await put("orig-second", "p.cloud59");
+    const logged = [...warn.mock.calls, ...logSpy.mock.calls].map((c) => String(c[0])).filter((l) => l.includes("double_subscription"));
+    warn.mockRestore();
+    logSpy.mockRestore();
+    expect(r.status).toBe(200);
+    expect((await pool.query("SELECT account_id FROM subscriptions WHERE original_transaction_id = 'orig-second'")).rows[0].account_id).toBe(u.id);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("otherProvider");
+    const st = await standing(pool, cfg, u.id, new Date());
+    expect(st.tier?.id).toBe("cloud59");
+    expect(st.limitWords).toBe(st.tier!.wordsPerPeriod); // not 29 + 59 added together
+    // A restore of the same transaction is fine too.
+    expect((await put("orig-second", "p.cloud59")).status).toBe(200);
   });
 });
 
