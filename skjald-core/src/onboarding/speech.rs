@@ -763,8 +763,8 @@ mod tests {
     }
 
     /// A download registers its model in the process-wide `registry()`, and `whisper_status` reports a
-    /// registered model as downloading whatever is on disk. Tests that touch `tiny-q5_1` (some download it,
-    /// some only look at files) hold this so they never see each other's registration.
+    /// registered model as downloading whatever is on disk. Every test that downloads a Whisper
+    /// model, or lists models that another test downloads, holds this.
     fn tiny_model_lock() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: Mutex<()> = Mutex::new(());
         LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -779,6 +779,7 @@ mod tests {
 
     #[test]
     fn missing_models_are_reported_missing() {
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         let models = list_whisper_models(dir.path());
         assert!(models.len() >= 12);
@@ -838,6 +839,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partial_download_resumes() {
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         let host = TestHost::new(dir.path());
         let body = whole_whisper_body(57);
@@ -852,6 +854,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_with_a_bad_header_is_rejected_and_removed() {
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         let host = TestHost::new(dir.path());
         let mut body = whole_whisper_body(74);
