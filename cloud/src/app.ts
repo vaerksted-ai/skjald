@@ -12,7 +12,7 @@ import { authMiddleware } from "./auth.js";
 import { AppleSignedDataVerifier, type AppleVerifier } from "./entitlements.js";
 import { checkRate, pruneRate, recordRate } from "./ratelimit.js";
 import { dailyCostUsd, estimateSeconds, secondsToUtcMidnight } from "./quota.js";
-import { checkQuota } from "./usage.js";
+import { abandonReservedJob, reserveJob, startReservedJob } from "./usage.js";
 import { httpMetrics } from "./metrics.js";
 import { log } from "./log.js";
 import type { Ctx, Env } from "./context.js";
@@ -189,27 +189,31 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
         return c.json({ error: "Too many recordings in the last hour" }, 429);
       }
     }
-    // Tiers are counted in words (tiers.ts, usage.ts): reserve an estimate now, the real count replaces it at `done`.
+    // Tiers are counted in words (tiers.ts, usage.ts): reserve an estimate now, BEFORE the upload is accepted and atomically with the check,
+    // so parallel uploads see each other's reservations. The real count replaces it at `done`.
     // A static key has no account and bypasses this; an anonymous install (legacy, ALLOW_ANONYMOUS_INSTALLS) has no plan.
-    let reservedWords = 0;
-    if (c.get("accountId")) {
-      const d = await checkQuota(pool, cfg, c.get("accountId")!, est, now());
-      if (!d.ok) return c.json({ error: d.error, code: d.code, tier: d.tier, resetsAt: d.resetsAt }, d.status);
-      reservedWords = d.reserveWords;
-    } else if (installId) return c.json({ error: "Sign in to use Skjald Cloud", code: "no_plan" }, 402);
     const id = randomUUID();
+    const accountId = c.get("accountId");
+    let reserved = false;
+    if (accountId) {
+      const d = await reserveJob(pool, cfg, { id, appId: c.get("appId"), installId: installId ?? null, accountId, audioSeconds: est, instanceId: instanceIdOf(cfg) }, now());
+      if (!d.ok) return c.json({ error: d.error, code: d.code, tier: d.tier, resetsAt: d.resetsAt }, d.status);
+      reserved = true;
+    } else if (installId) return c.json({ error: "Sign in to use Skjald Cloud", code: "no_plan" }, 402);
     const dir = path.join(cfg.DATA_DIR, id);
-    await mkdir(dir, { recursive: true });
     const audio = path.join(dir, "upload");
     try {
+      await mkdir(dir, { recursive: true });
       const { metadata } = await receive(c.env.incoming, audio, cfg.MAX_UPLOAD_BYTES);
       const parsed = JobRequest.safeParse(metadata);
       if (!parsed.success) throw Object.assign(new Error(parsed.error.issues[0]?.message ?? "Bad metadata"), { status: 400 });
-      await pool.query("INSERT INTO jobs (id, app_id, install_id, account_id, est_seconds, reserved_words, request, audio_path, locked_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [id, c.get("appId"), installId, c.get("accountId") ?? null, est, reservedWords, JSON.stringify(parsed.data), audio, instanceIdOf(cfg)]);
+      if (reserved) await startReservedJob(pool, id, parsed.data, audio);
+      else await pool.query("INSERT INTO jobs (id, app_id, install_id, account_id, est_seconds, reserved_words, request, audio_path, locked_by) VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8)", [id, c.get("appId"), installId, null, est, JSON.stringify(parsed.data), audio, instanceIdOf(cfg)]);
       if (installId) await recordRate(pool, `jobs:${installId}`, now());
       return c.json({ jobId: id }, 202);
     } catch (e) {
       await rm(dir, { recursive: true, force: true });
+      if (reserved) await abandonReservedJob(pool, id).catch((err) => log("error", "abandon_reservation_failed", { id, error: (err as Error).message }));
       const status = ((e as { status?: number }).status ?? 500) as 400 | 413 | 500;
       return c.json({ error: status === 500 ? "Upload failed" : (e as Error).message }, status);
     }

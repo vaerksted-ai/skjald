@@ -13,7 +13,7 @@ import { applyEvent, type StripeClient, type StripeEvent } from "../src/stripe.j
 import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, type Pool } from "../src/db.js";
 import { standing } from "../src/tiers.js";
-import { recordJobUsage } from "../src/usage.js";
+import { abandonReservedJob, recordJobUsage, reserveJob, startReservedJob } from "../src/usage.js";
 
 // Port 54450: the other test files use 54321, 54330 to 54433 (see the PORT constants there).
 const PORT = 54450;
@@ -234,5 +234,58 @@ describe("S3: a Stripe refund or dispute ends access", () => {
     expect(await plan(u.id)).toBe("plan"); // nothing was recorded
     expect(await applyEvent(pool, cfg, e, canceller)).toBe("subscription_ended");
     expect(await applyEvent(pool, cfg, e, canceller)).toBe("duplicate");
+  });
+});
+
+// ---- Reservation before the upload ----
+describe("quota reservation is atomic and made before the upload", () => {
+  const ask = (a: string, id = randomUUID()) => reserveJob(pool, cfg, { id, appId: `account:${a}`, installId: null, accountId: a, audioSeconds: 60, instanceId: "i1" }); // 60 s = 150 words by default
+  async function planWith(words: number) {
+    const a = await account();
+    await insertSub(a, { ...live, tier: "cloud29" });
+    await pool.query("UPDATE tiers SET words_per_period = $2 WHERE id = $1", ["cloud29", words]);
+    return a;
+  }
+  it("of N parallel uploads that each fit alone, only as many as fit together are admitted", async () => {
+    const a = await planWith(400); // 150 words each: two fit, the third does not
+    try {
+      const r = await Promise.all(Array.from({ length: 6 }, () => ask(a)));
+      expect(r.filter((d) => d.ok)).toHaveLength(2);
+      expect(r.filter((d) => !d.ok).every((d) => !d.ok && d.code === "quota_exceeded")).toBe(true);
+      const held = await pool.query("SELECT count(*)::int AS n, sum(reserved_words)::int AS w FROM jobs WHERE account_id = $1 AND status = 'receiving'", [a]);
+      expect(held.rows[0]).toEqual({ n: 2, w: 300 });
+    } finally {
+      await pool.query("UPDATE tiers SET words_per_period = 36000 WHERE id = 'cloud29'");
+    }
+  });
+  it("a refused one leaves no row, an abandoned upload gives its words back, a finished upload becomes a queued job", async () => {
+    const a = await planWith(200);
+    try {
+      const first = randomUUID();
+      expect((await ask(a, first)).ok).toBe(true);
+      expect((await ask(a)).ok).toBe(false);
+      expect((await pool.query("SELECT count(*)::int AS n FROM jobs WHERE account_id = $1", [a])).rows[0].n).toBe(1);
+      await abandonReservedJob(pool, first);
+      expect((await pool.query("SELECT count(*)::int AS n FROM jobs WHERE account_id = $1", [a])).rows[0].n).toBe(0);
+      const second = randomUUID();
+      expect((await ask(a, second)).ok).toBe(true);
+      await startReservedJob(pool, second, { source: "mac" }, "/tmp/x/upload");
+      const j = (await pool.query("SELECT status, reserved_words, audio_path, request FROM jobs WHERE id = $1", [second])).rows[0];
+      expect(j).toEqual({ status: "queued", reserved_words: 150, audio_path: "/tmp/x/upload", request: { source: "mac" } });
+      expect((await ask(a)).ok).toBe(false); // the queued job still holds its words
+    } finally {
+      await pool.query("UPDATE tiers SET words_per_period = 36000 WHERE id = 'cloud29'");
+    }
+  });
+  it("an upload that died long ago holds nothing", async () => {
+    const a = await planWith(200);
+    try {
+      const old = randomUUID();
+      expect((await ask(a, old)).ok).toBe(true);
+      await pool.query("UPDATE jobs SET created_at = now() - interval '2 hours' WHERE id = $1", [old]);
+      expect((await ask(a)).ok).toBe(true);
+    } finally {
+      await pool.query("UPDATE tiers SET words_per_period = 36000 WHERE id = 'cloud29'");
+    }
   });
 });

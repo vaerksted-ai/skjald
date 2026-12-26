@@ -130,7 +130,12 @@ export async function organizationFor(pool: Pool, email: string | null | undefin
   return r ? { id: r.id, name: r.name, poolWords: Number(r.pool_words), contractEnd: r.contract_end } : null;
 }
 
-const RESERVED_SQL = "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)";
+/**
+ * Jobs that hold a reservation: in flight, or `receiving` (the words are reserved before the upload is accepted, see usage.reserveJob;
+ * a receiving row older than an hour is an upload that died with its server and holds nothing).
+ */
+const HOLDING = "(status IN ('queued','transcribing','writing') OR (status = 'receiving' AND created_at > now() - interval '1 hour'))";
+const RESERVED_SQL = `SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND ${HOLDING} AND ($2::uuid IS NULL OR id <> $2)`;
 
 /** Words that count against an account right now: this is the one place the rule lives. */
 export async function standing(pool: Pool, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
@@ -168,7 +173,7 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
     .filter((s) => hasAccess(s, now) && s.tierId && tiers.has(s.tierId))
     .sort((a, b) => tiers.get(b.tierId!)!.rank - tiers.get(a.tierId!)!.rank || b.periodEnd.getTime() - a.periodEnd.getTime());
   const reservedQ = await pool.query(
-    "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)",
+    `SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND ${HOLDING} AND ($2::uuid IS NULL OR id <> $2)`,
     [accountId, excludeJobId ?? null],
   );
   const reservedWords = Number(reservedQ.rows[0].n);
