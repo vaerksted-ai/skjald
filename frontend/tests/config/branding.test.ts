@@ -14,7 +14,6 @@ const mention = /meetily|zackriya|meeting-minutes/i;
 const allowed: Record<string, string> = {
   'frontend/src/contexts/OnboardingContext.tsx': 'legacy Meetily database path for import detection',
   'frontend/src-tauri/src/parakeet_engine/parakeet_engine.rs': 'third-party host of the Parakeet model files',
-  'frontend/src-tauri/src/audio/pipeline.rs': 'comment naming the upstream project whose live-VAD policy this follows',
 };
 
 function walk(directory: string): string[] {
