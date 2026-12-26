@@ -482,7 +482,8 @@ mod tests {
         let _g = ONE_AT_A_TIME.lock().await;
         let tmp = tempfile::tempdir().unwrap();
         let host = TestHost::new(tmp.path());
-        // No token at all. A build with a service address baked in asks for a sign-in; one without cannot.
+        // No stored token. A build with no address compiled in cannot reach a service at all ("failed"); the usual build
+        // talks to production by default, so it asks the person to sign in.
         let pool = test_pool().await;
         let err = download(host.as_ref(), &pool, &CancellationToken::new()).await.unwrap_err();
         let want = if crate::cloud::account::DEFAULT_SERVICE_URL.is_empty() { "failed" } else { "sign_in" };

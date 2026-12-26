@@ -11,5 +11,5 @@ trap 'rm -rf "$OUT"' EXIT
 cp "$HERE/Tests/Sync/rules-main.swift" "$OUT/main.swift"
 swiftc -swift-version 5 \
   "$HERE/Sources/Features/Sync/SyncRules.swift" "$HERE/Sources/Features/Sync/RecoveryCodeInput.swift" \
-  "$HERE/Sources/Features/CloudUpload/CloudWaitCopy.swift" "$HERE/Sources/Features/Home/Timeline.swift" "$OUT/main.swift" -o "$OUT/sync-rules-tests"
+  "$HERE/Sources/Features/Home/Timeline.swift" "$HERE/Sources/Features/CloudUpload/CloudWaitCopy.swift" "$OUT/main.swift" -o "$OUT/sync-rules-tests"
 "$OUT/sync-rules-tests"

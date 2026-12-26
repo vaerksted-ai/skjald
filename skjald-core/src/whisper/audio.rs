@@ -453,9 +453,9 @@ mod tests {
         let samples = tone(70.0, 0.3);
         let found = speech_segments(&samples, |_, _| true).unwrap();
         assert!(found.len() >= 3);
-        // The cut is looked for up to 3 s either side of the limit, and a cut through sound keeps 1 s of overlap.
-        // On a steady tone every window is equally quiet, so where it lands differs between processors.
-        assert!(found.iter().all(|s| s.samples.len() <= (MAX_SEGMENT_SECONDS + 4) * SAMPLE_RATE as usize));
+        // A piece may run up to 3 s past the target (the quietest spot is searched within 3 s) plus the 1 s overlap
+        // when there is no quiet spot: 29 s, still inside Whisper's 30 s window.
+        assert!(found.iter().all(|s| s.samples.len() <= (MAX_SEGMENT_SECONDS + 4) * SAMPLE_RATE as usize + 1));
     }
 
     #[test]
