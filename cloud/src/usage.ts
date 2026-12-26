@@ -1,6 +1,6 @@
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
-import { decide, standing, type SubmitDecision } from "./tiers.js";
+import { decide, RENEWAL_TOLERANCE_SQL, standing, type SubmitDecision } from "./tiers.js";
 import type { ResultLine } from "./types.js";
 
 /**
@@ -53,7 +53,7 @@ export async function recordJobUsage(pool: Pool, cfg: Config, job: { id: string;
   const accountId = job.accountId ?? ((await pool.query("SELECT account_id FROM jobs WHERE id = $1", [job.id])).rows[0]?.account_id as string | null | undefined) ?? null;
   await pool.query("UPDATE jobs SET words = $2, reserved_words = 0, finished_at = COALESCE(finished_at, $3) WHERE id = $1", [job.id, job.words, now]);
   if (!accountId) return;
-  const onTrial = !(await pool.query("SELECT 1 FROM subscriptions WHERE account_id = $1 AND status IN ('active','grace') AND tier_id IS NOT NULL AND period_end > $2 LIMIT 1", [accountId, now])).rowCount;
+  const onTrial = !(await pool.query(`SELECT 1 FROM subscriptions WHERE account_id = $1 AND status IN ('active','grace') AND tier_id IS NOT NULL AND period_end + ${RENEWAL_TOLERANCE_SQL} > $2 LIMIT 1`, [accountId, now])).rowCount;
   // Words past what the plan has left for the period come out of the top-up balance (what the plan gives goes first).
   let fromTopup = 0;
   if (!onTrial) {

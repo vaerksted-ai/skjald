@@ -52,8 +52,18 @@ export const subFromRow = (r: any): Subscription => ({
   provider: r.provider === "stripe" ? "stripe" : "apple",
 });
 
-/** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended. Refunds end it at once (period_end is set to the refund time). */
-export const hasAccess = (s: Subscription, now: Date): boolean => (s.status === "active" || s.status === "grace") && s.periodEnd > now;
+/**
+ * How long past its period end a paid, still-renewing subscription keeps access (hours). A renewal notice (Apple's DID_RENEW, Stripe's
+ * subscription.updated) can arrive after the old period ended (a retry, our outage): without this a paying customer gets `no_plan` meanwhile.
+ * Only `active` + `willRenew`: a cancelled, expired, refunded or billing-retry subscription gets no extra time. Mirrored in SQL by RENEWAL_TOLERANCE_SQL.
+ * The reconcile is the renewal itself: the notice, or the app's next PUT /v1/entitlements/apple, writes the new period and this stops mattering.
+ */
+export const RENEWAL_TOLERANCE_HOURS = 48;
+export const RENEWAL_TOLERANCE_SQL = `CASE WHEN status = 'active' AND will_renew THEN interval '${RENEWAL_TOLERANCE_HOURS} hours' ELSE interval '0' END`;
+const toleranceMs = (s: Subscription): number => (s.status === "active" && s.willRenew ? RENEWAL_TOLERANCE_HOURS * 3600_000 : 0);
+
+/** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended (a renewing one gets RENEWAL_TOLERANCE_HOURS extra). Refunds end it at once (period_end is set to the refund time). */
+export const hasAccess = (s: Subscription, now: Date): boolean => (s.status === "active" || s.status === "grace") && s.periodEnd.getTime() + toleranceMs(s) > now.getTime();
 
 /** The tier an Apple product buys, from APPLE_PRODUCT_TIERS. Undefined: the product is not ours to sell. */
 export function productTierId(cfg: Pick<Config, "APPLE_PRODUCT_TIERS">, productId: string): string | undefined {

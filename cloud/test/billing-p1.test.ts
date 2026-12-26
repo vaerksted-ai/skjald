@@ -9,6 +9,7 @@ import path from "node:path";
 import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, type Pool } from "../src/db.js";
 import { standing } from "../src/tiers.js";
+import { recordJobUsage } from "../src/usage.js";
 
 // Port 54450: the other test files use 54321, 54330 to 54433 (see the PORT constants there).
 const PORT = 54450;
@@ -81,5 +82,39 @@ describe("A1: the usage window follows the billing period", () => {
     await insertSub(a, { orig: new Date(Date.UTC(2025, 0, 1)), start: new Date(Date.UTC(2026, 7, 17)), end: new Date(Date.UTC(2027, 7, 17)) });
     const st = await standing(pool, cfg, a, now);
     expect(st.periodStart!.toISOString()).toBe("2026-11-17T00:00:00.000Z");
+  });
+});
+
+describe("A2: a late renewal notice does not cut off a paying customer", () => {
+  const now = new Date(Date.UTC(2026, 10, 20, 12));
+  const planAt = async (a: string) => (await standing(pool, cfg, a, now)).mode;
+  it("keeps a renewing subscription for a day after its period ended, on the same window", async () => {
+    const a = await account();
+    await insertSub(a, { start: new Date(now.getTime() - 31 * DAY - 12 * 3600_000), end: new Date(now.getTime() - 12 * 3600_000) }); // ended 12 h ago, still renewing
+    await words(a, 40, new Date(now.getTime() - 5 * DAY));
+    const st = await standing(pool, cfg, a, now);
+    expect(st.mode).toBe("plan");
+    expect(st.usedWords).toBe(40); // the window did not roll over to a fresh allowance
+  });
+  it("gives up after the tolerance", async () => {
+    const a = await account();
+    await insertSub(a, { start: new Date(now.getTime() - 34 * DAY), end: new Date(now.getTime() - 3 * DAY) });
+    expect(await planAt(a)).toBe("trial");
+  });
+  it("gives no extra time to a cancelled, expired or refunded subscription", async () => {
+    for (const o of [{ willRenew: false }, { status: "expired" }, { status: "revoked" }, { status: "billing_retry" }]) {
+      const a = await account();
+      await insertSub(a, { start: new Date(now.getTime() - 31 * DAY), end: new Date(now.getTime() - 3600_000), ...o });
+      expect(await planAt(a), JSON.stringify(o)).toBe("trial");
+    }
+  });
+  it("counts the words of a job finished inside the tolerance on the plan, not the trial", async () => {
+    const a = await account();
+    await insertSub(a, { start: new Date(now.getTime() - 31 * DAY), end: new Date(now.getTime() - 3600_000) });
+    const job = randomUUID();
+    await pool.query("INSERT INTO jobs (id, app_id, account_id, status, request, reserved_words) VALUES ($1,$2,$3,'transcribing','{}',70)", [job, `account:${a}`, a]);
+    await recordJobUsage(pool, cfg, { id: job, accountId: a, words: 25, audioSeconds: 10, costUsd: 0 }, now);
+    const r = await pool.query("SELECT on_trial FROM usage_words WHERE job_id = $1", [job]);
+    expect(r.rows[0].on_trial).toBe(false);
   });
 });
