@@ -14,6 +14,8 @@ import { applyEvent, type StripeClient, type StripeEvent } from "../src/stripe.j
 import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, type Pool } from "../src/db.js";
 import { standing } from "../src/tiers.js";
+import { activePlan } from "../src/sync/entitlement.js";
+import { purgeDeadUploads } from "../src/retention.js";
 import { abandonReservedJob, recordJobUsage, reserveJob, startReservedJob } from "../src/usage.js";
 
 // Port 54450: the other test files use 54321, 54330 to 54433 (see the PORT constants there).
@@ -310,5 +312,78 @@ describe("quota reservation is atomic and made before the upload", () => {
     } finally {
       await pool.query("UPDATE tiers SET words_per_period = 36000 WHERE id = 'cloud29'");
     }
+  });
+});
+
+// ---- Review follow-ups ----
+describe("review follow-ups", () => {
+  const sec = (d: Date) => Math.floor(d.getTime() / 1000);
+  it("startReservedJob says whether the reservation was still there", async () => {
+    const a = await account();
+    await insertSub(a, { ...live, tier: "cloud29" });
+    const id = randomUUID();
+    expect((await reserveJob(pool, cfg, { id, appId: `account:${a}`, installId: null, accountId: a, audioSeconds: 60, instanceId: "i1" })).ok).toBe(true);
+    await abandonReservedJob(pool, id);
+    expect(await startReservedJob(pool, id, {}, "/tmp/x")).toBe(false);
+    const id2 = randomUUID();
+    await reserveJob(pool, cfg, { id: id2, appId: `account:${a}`, installId: null, accountId: a, audioSeconds: 60, instanceId: "i1" });
+    expect(await startReservedJob(pool, id2, {}, "/tmp/x")).toBe(true);
+    expect(await startReservedJob(pool, id2, {}, "/tmp/x")).toBe(false);
+  });
+  it("sync access follows the same 48 h renewal tolerance as billing (only for a renewing active plan)", async () => {
+    const late = { start: new Date(Date.now() - 31 * DAY), end: new Date(Date.now() - 3600_000) };
+    const a = await account();
+    await insertSub(a, { ...late, willRenew: true });
+    expect((await activePlan(pool, a, new Date()))?.tierId).toBe("personal");
+    const b = await account();
+    await insertSub(b, { ...late, willRenew: false });
+    expect(await activePlan(pool, b, new Date())).toBeNull();
+    const c = await account();
+    await insertSub(c, { start: new Date(Date.now() - 34 * DAY), end: new Date(Date.now() - 3 * DAY), willRenew: true });
+    expect(await activePlan(pool, c, new Date())).toBeNull();
+  });
+  it("a subscription update created before a refund but delivered after it cannot bring the plan back", async () => {
+    const id = await account();
+    const customer = `cus_${randomUUID().slice(0, 8)}`;
+    await pool.query("UPDATE accounts SET stripe_customer_id = $2 WHERE id = $1", [id, customer]);
+    const orig = await insertSub(id, { ...live, provider: "stripe" });
+    const subId = orig.replace("stripe:", "");
+    const cfg2 = { ...cfg, STRIPE_PRICE_TIERS: JSON.stringify({ lk: "personal" }) } as Config;
+    const early = sec(new Date(Date.now() - 60_000));
+    const canceller = { cancelSubscription: async () => {}, getCharge: async () => ({}) } as unknown as Parameters<typeof applyEvent>[3];
+    const refund: StripeEvent = { id: `evt_${randomUUID()}`, type: "charge.refunded", created: sec(new Date()), data: { object: { id: "ch_r", customer, created: sec(live.start), refunded: true, payment_intent: "pi_r" } } };
+    expect(await applyEvent(pool, cfg2, refund, canceller)).toBe("subscription_ended");
+    const update: StripeEvent = { id: `evt_${randomUUID()}`, type: "customer.subscription.updated", created: early, data: { object: { id: subId, customer, status: "active", metadata: { accountId: id }, items: { data: [{ current_period_start: sec(live.start), current_period_end: sec(live.end), price: { lookup_key: "lk" } }] } } } };
+    await applyEvent(pool, cfg2, update, canceller);
+    expect((await pool.query("SELECT status FROM subscriptions WHERE original_transaction_id = $1", [orig])).rows[0].status).toBe("revoked");
+  });
+  it("a dispute's charge is looked up before a connection is held (a pool of one does not hang)", async () => {
+    const id = await account();
+    const customer = `cus_${randomUUID().slice(0, 8)}`;
+    await pool.query("UPDATE accounts SET stripe_customer_id = $2 WHERE id = $1", [id, customer]);
+    await insertSub(id, { ...live, provider: "stripe" });
+    const one = new pgDriver.Pool({ connectionString: cfg.DATABASE_URL, max: 1 });
+    try {
+      // The lookup needs the pool itself: inside the transaction (holding the only client) it would wait for ever.
+      const stripe = { cancelSubscription: async () => {}, getCharge: async () => { await one.query("SELECT 1"); return { id: "ch_z", customer, created: sec(live.start) }; } } as unknown as Parameters<typeof applyEvent>[3];
+      const ev: StripeEvent = { id: `evt_${randomUUID()}`, type: "charge.dispute.created", created: sec(new Date()), data: { object: { id: "dp_z", charge: "ch_z" } } };
+      const r = await Promise.race([applyEvent(one as unknown as Pool, cfg, ev, stripe), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("hung")), 10_000))]);
+      expect(r).toBe("subscription_ended");
+    } finally {
+      await one.end().catch(() => {});
+    }
+  });
+  it("a receiving row older than an hour is deleted with its upload directory; a fresh one stays", async () => {
+    const a = await account();
+    const old = randomUUID(), fresh = randomUUID();
+    for (const id of [old, fresh]) await pool.query("INSERT INTO jobs (id, app_id, account_id, est_seconds, reserved_words, request, status, locked_by) VALUES ($1,$2,$3,60,150,'{}','receiving','i1')", [id, `account:${a}`, a]);
+    await pool.query("UPDATE jobs SET created_at = now() - interval '2 hours' WHERE id = $1", [old]);
+    const { mkdir, stat } = await import("node:fs/promises");
+    await mkdir(path.join(cfg.DATA_DIR, old), { recursive: true });
+    await mkdir(path.join(cfg.DATA_DIR, fresh), { recursive: true });
+    expect(await purgeDeadUploads(pool, cfg)).toBeGreaterThanOrEqual(1);
+    expect((await pool.query("SELECT id FROM jobs WHERE id = ANY($1::uuid[])", [[old, fresh]])).rows.map((r) => r.id)).toEqual([fresh]);
+    await expect(stat(path.join(cfg.DATA_DIR, old))).rejects.toThrow();
+    await expect(stat(path.join(cfg.DATA_DIR, fresh))).resolves.toBeTruthy();
   });
 });
