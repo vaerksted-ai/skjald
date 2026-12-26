@@ -137,7 +137,7 @@ A missing required one fails the deploy with a message naming it.
 | `POSTGRES_PASSWORD` | **yes** | yes | | Database password. Use `openssl rand -hex 24`; it is inside `DATABASE_URL`, so no `@ : / #`. |
 | `OPENROUTER_API_KEY` | **yes** | yes | | Create a key just for this service. |
 | `API_KEYS` | **yes** | yes | | `skjald:<hex>[,other:<hex>]`. Static keys for testers and tooling; they bypass plan and quota. |
-| `IP_HASH_SALT` | **yes** | yes | | Salt of the stored client-IP hash. Changing it resets per-IP install counters, nothing else. |
+| `IP_HASH_SALT` | **yes** | yes | | Salt of the stored client-IP hash and key of the stored sign-in code hashes. Production refuses to start when it is empty, shorter than 16 characters or the public default `skjald-cloud`. Changing it resets per-IP install counters and invalidates codes in flight, nothing else. |
 | `POSTGRES_USER`, `POSTGRES_DB` | no | no | `skjald` | |
 | `TRUST_PROXY` | no | no | `true` | Take the client IP from `X-Forwarded-For`. Correct behind Traefik, wrong when exposed directly. |
 | `DAILY_COST_LIMIT_USD` | no | no | `50` | Global kill switch per UTC day. Set it to what you can afford to lose in a day. |
@@ -148,7 +148,7 @@ A missing required one fails the deploy with a message naming it.
 | `INSTANCE_ID` | no | no | `skjald-1` (compose) | Names this replica in `jobs.locked_by`. **Keep it stable across restarts**: on start a replica requeues only the jobs carrying its own id, so a random id after each deploy would leave the interrupted jobs to fail as `instance_lost` after `ORPHAN_FAIL_AFTER_MINUTES`. One id per replica, each with its own `/data` volume. |
 | `WORKER_CONCURRENCY` | no | no | `3` | Jobs transcribed at once per instance. |
 | `OPENROUTER_CONCURRENCY` | no | no | `6` | Provider calls in flight across all jobs of an instance (`WORKER_CONCURRENCY` x `TRANSCRIBE_CONCURRENCY` chunks must not stampede the gateway). |
-| `OPENROUTER_CHAT_PROVIDERS` | no | no | `anthropic,google-vertex,amazon-bedrock` | OpenRouter provider slugs the write-up (chat) call may use. Every chat call also asks for zero data retention, no data collection and no fallback providers; a model with no such endpoint at these providers fails the call. Speech to text is not covered yet. |
+| `OPENROUTER_CHAT_PROVIDERS` | no | no | `anthropic,google-vertex,amazon-bedrock` | OpenRouter provider slugs the write-up (chat) call may use. Every chat call also asks for zero data retention, no data collection and no fallback providers; a model with no such endpoint at these providers fails the call. Speech to text is not covered (OpenRouter transcription is not pinned: see "EU only startup check"). |
 | `OUTCOME_BEDROCK_MODEL_ID` | no | no | empty (off) | Sends the write-up (chat) call to AWS Bedrock instead of OpenRouter, with no fallback back to OpenRouter. Must be an EU inference profile id starting with `eu.` (for example `eu.anthropic.claude-sonnet-5-5`); the `global.` profile routes worldwide and is refused at startup. A route's `outcomeModel` is an OpenRouter name and is ignored while this is set. |
 | `BEDROCK_API_KEY` | yes when the model id is set | **yes** | empty | Bedrock API key (bearer token). Give it an IAM policy that can only invoke the one profile. |
 | `BEDROCK_REGION` | no | no | `eu-central-1` | Region of the Bedrock endpoint; must start with `eu-`. The EU profile may serve the call from any EU region it lists (Frankfurt, Stockholm, Milan, Spain, Ireland, Paris): EU only, not Germany only. |
@@ -526,3 +526,14 @@ Apple requires that deleting an account also revokes the Sign in with Apple link
 - **Capacity.** Memory, CPU, upload throughput through Traefik, and how many concurrent jobs one instance carries are all unmeasured.
 - **`prom-client` 15.1.3** is marked deprecated on npm in favour of `@prometheus-io/client` (0.x). It is stable and widely used; revisit later.
 - The GitHub Actions workflows were parsed as YAML only; they have never run, and the secrets they name do not exist.
+
+
+## EU only startup check
+
+With `NODE_ENV=production` the service checks its configuration before it listens and exits (non-zero, `unsafe_production_config` in the log) when:
+
+- any language route, including `default`, is `openrouter`. This code cannot pin OpenRouter's transcription call to the EU or to zero retention (the chat call's `zdr` / `deny` / `only` controls are not sent on it, and we do not assume OpenRouter honours them there). Set `TRANSCRIBE_ROUTES` with a `default` route and one per language of `provider: "azure-speech"` (resource in `westeurope`, `northeurope` or `swedencentral`) or `openai-compatible` (your own worker). The service cannot see where an Azure resource or your worker lives: that is on the operator.
+- `OUTCOME_BEDROCK_MODEL_ID` is unset. The write-up must go to Bedrock with an `eu.` inference profile (`BEDROCK_API_KEY`, `BEDROCK_REGION` starting `eu-`). The OpenRouter chat path has no EU pinning, so a provider list is not accepted as an equivalent.
+- `IP_HASH_SALT` is empty, the default or under 16 characters.
+
+`ALLOW_NON_EU_PROCESSING=1` turns the first two into logged warnings (`non_eu_processing`) for a deliberate non-EU deployment; the salt check never relaxes. Staging and development are not checked. Do not describe the service as EU only unless this flag is unset and the check passes.
