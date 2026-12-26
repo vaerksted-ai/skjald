@@ -396,13 +396,20 @@ describe("the entry tier", () => {
   it("ranks between the trial and Personal Cloud, so a higher live plan wins", async () => {
     const ranks = await pool.query("SELECT id FROM tiers ORDER BY rank");
     expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "cloud29", "personal", "cloud59", "business", "cloudunlimited", "pro", "enterprise"]);
+    // The server no longer BINDS a second live plan (billing-p1.test.ts), but rows from before that rule can exist: the higher rank still wins.
+    const second = (acc: Acct, product: string, tier: string) =>
+      pool.query(
+        `INSERT INTO subscriptions (account_id, original_transaction_id, product_id, tier_id, status, original_purchase_date, period_start, period_end, will_renew, environment)
+         VALUES ($1,$2,$3,$4,'active', now() - interval '10 days', now() - interval '10 days', now() + interval '20 days', true, 'sandbox')`,
+        [acc.id, `legacy-${randomUUID()}`, product, tier],
+      );
     const a = await newAccount();
     await subscribe(a, "p.entry");
-    await subscribe(a, "p.personal");
+    await second(a, "p.personal", "personal");
     expect((await me(a)).tier?.id).toBe("personal");
     const b = await newAccount();
     await subscribe(b, "p.business");
-    await subscribe(b, "p.entry");
+    await second(b, "p.entry", "entry");
     expect((await me(b)).tier?.id).toBe("business");
   });
   it("gives Personal Cloud 70,000 words and Business 170,000", async () => {

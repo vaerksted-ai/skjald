@@ -52,8 +52,18 @@ export const subFromRow = (r: any): Subscription => ({
   provider: r.provider === "stripe" ? "stripe" : "apple",
 });
 
-/** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended. Refunds end it at once (period_end is set to the refund time). */
-export const hasAccess = (s: Subscription, now: Date): boolean => (s.status === "active" || s.status === "grace") && s.periodEnd > now;
+/**
+ * How long past its period end a paid, still-renewing subscription keeps access (hours). A renewal notice (Apple's DID_RENEW, Stripe's
+ * subscription.updated) can arrive after the old period ended (a retry, our outage): without this a paying customer gets `no_plan` meanwhile.
+ * Only `active` + `willRenew`: a cancelled, expired, refunded or billing-retry subscription gets no extra time. Mirrored in SQL by RENEWAL_TOLERANCE_SQL.
+ * The reconcile is the renewal itself: the notice, or the app's next PUT /v1/entitlements/apple, writes the new period and this stops mattering.
+ */
+export const RENEWAL_TOLERANCE_HOURS = 48;
+export const RENEWAL_TOLERANCE_SQL = `CASE WHEN status = 'active' AND will_renew THEN interval '${RENEWAL_TOLERANCE_HOURS} hours' ELSE interval '0' END`;
+const toleranceMs = (s: Subscription): number => (s.status === "active" && s.willRenew ? RENEWAL_TOLERANCE_HOURS * 3600_000 : 0);
+
+/** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended (a renewing one gets RENEWAL_TOLERANCE_HOURS extra). Refunds end it at once (period_end is set to the refund time). */
+export const hasAccess = (s: Subscription, now: Date): boolean => (s.status === "active" || s.status === "grace") && s.periodEnd.getTime() + toleranceMs(s) > now.getTime();
 
 /** The tier an Apple product buys, from APPLE_PRODUCT_TIERS. Undefined: the product is not ours to sell. */
 export function productTierId(cfg: Pick<Config, "APPLE_PRODUCT_TIERS">, productId: string): string | undefined {
@@ -120,7 +130,12 @@ export async function organizationFor(pool: Pool, email: string | null | undefin
   return r ? { id: r.id, name: r.name, poolWords: Number(r.pool_words), contractEnd: r.contract_end } : null;
 }
 
-const RESERVED_SQL = "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)";
+/**
+ * Jobs that hold a reservation: in flight, or `receiving` (the words are reserved before the upload is accepted, see usage.reserveJob;
+ * a receiving row older than an hour is an upload that died with its server and holds nothing).
+ */
+const HOLDING = "(status IN ('queued','transcribing','writing') OR (status = 'receiving' AND created_at > now() - interval '1 hour'))";
+const RESERVED_SQL = `SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND ${HOLDING} AND ($2::uuid IS NULL OR id <> $2)`;
 
 /** Words that count against an account right now: this is the one place the rule lives. */
 export async function standing(pool: Pool, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
@@ -158,7 +173,7 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
     .filter((s) => hasAccess(s, now) && s.tierId && tiers.has(s.tierId))
     .sort((a, b) => tiers.get(b.tierId!)!.rank - tiers.get(a.tierId!)!.rank || b.periodEnd.getTime() - a.periodEnd.getTime());
   const reservedQ = await pool.query(
-    "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)",
+    `SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND ${HOLDING} AND ($2::uuid IS NULL OR id <> $2)`,
     [accountId, excludeJobId ?? null],
   );
   const reservedWords = Number(reservedQ.rows[0].n);
@@ -166,7 +181,11 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
   if (live[0]) {
     const sub = live[0];
     const tier = tiers.get(sub.tierId!)!;
-    const win = periodFor(sub.originalPurchaseDate, now);
+    // The window follows the BILLING period (period_start = the current paid period's start), not the first purchase: Apple keeps the original
+    // transaction when someone lapses and returns, and the allowance must restart on the day they pay again. While a late renewal is awaited
+    // (now past period_end, inside the tolerance) the window stays the last one instead of rolling over to a fresh allowance.
+    const at = now < sub.periodEnd ? now : new Date(Math.max(sub.periodStart.getTime(), sub.periodEnd.getTime() - 1));
+    const win = periodFor(sub.periodStart, at);
     // Words taken from the top-up balance do not count against the plan's own allowance: they are paid for twice otherwise.
     const u = await pool.query("SELECT COALESCE(sum(words - from_topup),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
     const bal = await pool.query(
