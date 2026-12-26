@@ -14,6 +14,11 @@ enum PlanConfig {
     static let cloud29Hours = 4
     static let cloud59Hours = 9
 
+    /// Cloud Unlimited's fair-use line, in hours a month: 540 000 words at 150 words a minute (migration 210 in cloud/). It is in
+    /// the terms and enforced by the service, and shown nowhere in the app: the plan reads as unlimited. Past it processing falls
+    /// back to the device, as it does at any plan's cap (Sebastian, 17 Dec 2026; raised from 30 hours the same day).
+    static let cloudUnlimitedFairUseHours = 60
+
     /// Whether the plan sheet sells Cloud 29 and Cloud 59. On: build 1.1 sells them. On-device use stays free with no
     /// meeting limit (Sebastian, 10 Dec 2026); what the plans add is Cloud processing, webhooks and integrations.
     static let sheetSellsPlans = true
@@ -44,13 +49,14 @@ enum PlanConfig {
     /// The top-up: a consumable In-App Purchase of a pack of extra Cloud hours (App Store Connect product id, as in
     /// `Skjald.storekit`; the service names it in `APPLE_TOPUP_PRODUCT_ID`, and the pack is `APPLE_TOPUP_HOURS` there). The
     /// price is the store's own: 60 kr, the card's price, VAT included.
-    static let topupProductID = "3007"
+    static let topupProductID = "3008"
     static let topupHours = 10
 
     static func hours(for tier: SkjaldTier) -> Int {
         switch tier {
         case .cloud29: return cloud29Hours
         case .cloud59: return cloud59Hours
+        case .cloudUnlimited: return cloudUnlimitedFairUseHours
         }
     }
 
