@@ -142,14 +142,18 @@ async function finish(h: Record<string, string>, jobId: string) {
   }
   return j.status;
 }
-/** Submits a job and waits for it to be done. */
+/** Submits a job and waits for it to be done, and for its usage row to be written (the worker sets done first, then records usage). */
 async function runJob(a: Acct) {
   const res = await upload(a.h);
   expect(res.status).toBe(202);
   const { jobId } = (await res.json()) as { jobId: string };
   const st = await finish(a.h, jobId);
   if (st !== "done") throw new Error(`job ${st}: ${JSON.stringify((await pool.query("SELECT status, error FROM jobs WHERE id = $1", [jobId])).rows[0])}`);
-  return jobId;
+  for (let i = 0; i < 100; i++) {
+    if ((await pool.query("SELECT 1 FROM usage_words WHERE job_id = $1", [jobId])).rowCount) return jobId;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`job ${jobId} is done but its usage row never appeared`);
 }
 interface Me { account: { id: string; email: string | null; appAccountToken: string }; tier: { id: string; name: string; wordsPerPeriod: number } | null; subscription: { status: string; expiresAt: string; willRenew: boolean; source: string } | null; usage: { words: number; limitWords: number; periodStart: string | null; periodEnd: string | null }; trial: { wordsLeft: number } | null }
 const me = async (a: Acct) => (await (await fetch(`${base}/v1/me`, { headers: a.h })).json()) as Me;
