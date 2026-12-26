@@ -1,0 +1,28 @@
+{
+  "name": "skjald-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Skjald in the browser (Edge and Chrome on Windows 11): record or upload, send to Skjald Cloud, read the summary, export Word and PDF.",
+  "packageManager": "pnpm@10.34.5",
+  "scripts": {
+    "dev": "vite --port 3120",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 3120",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}
