@@ -92,11 +92,12 @@ pub struct ModelRecommendation {
 /// RAM, so the thresholds are in MiB: below 5 GiB gets the small models.
 #[uniffi::export]
 pub fn recommended_models(ram_mib: u64) -> ModelRecommendation {
-    let (provider, model) = ob::config::recommend_ios_transcript_engine(ram_mib);
+    let class = ob::device_class::device_class(ram_mib);
+    let (provider, model) = class.default_speech(ram_mib);
     ModelRecommendation {
         transcript_provider: provider.to_string(),
         transcript_model: model.to_string(),
-        summary_model: ob::builtin_ai::recommend_ios_summary_model(ram_mib).to_string(),
+        summary_model: class.default_summary(ram_mib).to_string(),
     }
 }
 
@@ -109,6 +110,32 @@ pub fn recommended_models_for_language(ram_mib: u64, language: String) -> ModelR
         transcript_provider: provider.to_string(),
         transcript_model: model.to_string(),
         summary_model: ob::builtin_ai::recommend_ios_summary_model(ram_mib).to_string(),
+    }
+}
+
+/// What a device can honestly be asked to do, from its reported memory (`device_class`, classes A to E of the
+/// release review). D and E are too small to process meetings on the device: they record, and the work goes to Cloud.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DeviceClassInfo {
+    /// "A" to "E".
+    pub class_letter: String,
+    /// False for D and E: no live transcription or write-up on the device.
+    pub processes_on_device: bool,
+    /// True for C, D and E: long meetings are better in Cloud.
+    pub cloud_recommended: bool,
+    /// True for D and E: the device is meant to get the small free Cloud allowance (the service decides what it grants).
+    pub free_cloud_allowance: bool,
+}
+
+/// The class of a device that reports `ram_mib` MiB (`ProcessInfo.processInfo.physicalMemory / 1_048_576`).
+#[uniffi::export]
+pub fn device_class_info(ram_mib: u64) -> DeviceClassInfo {
+    let class = ob::device_class::device_class(ram_mib);
+    DeviceClassInfo {
+        class_letter: class.letter().to_string(),
+        processes_on_device: class.processes_on_device(),
+        cloud_recommended: class.cloud_recommended(),
+        free_cloud_allowance: class.free_cloud_allowance(),
     }
 }
 
@@ -214,9 +241,12 @@ impl SkjaldCore {
     /// Records the first-run choice, `"phone"` or `"cloud_only"`, written when Continue is pressed on
     /// the "Where should Skjald do the work?" screen (and nowhere earlier, so a relaunch on that screen
     /// shows it again with nothing selected). Read back as `OnboardingStatus.first_run_choice`.
-    pub fn onboarding_set_first_run_choice(&self, choice: String) -> Result<(), SkjaldError> {
+    ///
+    /// "cloud_only" also stores the write-ups mode "cloud_only" (so a take waits for Cloud and the plan sheet opens
+    /// at the first Done); "phone" puts the mode back to Device only if Cloud only was stored.
+    pub async fn onboarding_set_first_run_choice(&self, choice: String) -> Result<(), SkjaldError> {
         use skjald_core::host::Host;
-        ob::set_first_run_choice(&self.host.app_data_dir(), &choice).map_err(SkjaldError::from_display)
+        ob::apply_first_run_choice(&self.pool, &self.host.app_data_dir(), &choice).await.map_err(SkjaldError::from_display)
     }
 
     /// The sessions recorded before a speech model was on the device, oldest first: their

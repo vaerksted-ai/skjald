@@ -138,6 +138,9 @@ final class OnboardingModel: ObservableObject {
 
     static var deviceRamMib: UInt64 { ProcessInfo.processInfo.physicalMemory / 1_048_576 }
 
+    /// This device's class A to E from its reported memory (the core's `device_class_info`).
+    static var deviceClass: FirstRun.DeviceClass? { FirstRun.DeviceClass(letter: deviceClassInfo(ramMib: deviceRamMib).classLetter) }
+
     /// The language the phone is set to ("da-DK", "en-US"): the phone's language only decides that meetings start as Danish (the
     /// speech model follows the phone's memory, not its language).
     static var phoneLanguage: String { Locale.preferredLanguages.first ?? "en" }
@@ -337,15 +340,19 @@ final class OnboardingModel: ObservableObject {
     /// downloads nothing and the plan sheet opens later, at the first Done.
     func confirmChoice() {
         guard let picked = selection, FirstRun.canContinue(picked), let core else { return }
+        Task { await self.applyChoice(picked, core: core) }
+    }
+
+    /// Saves the choice; "Cloud only" also stores the write-ups mode "cloud_only" in the core, so the first Done opens the
+    /// plan sheet and a take waits on the device until there is a plan (nothing is downloaded, nothing is lost).
+    private func applyChoice(_ picked: FirstRun.Choice, core: SkjaldCore) async {
         do {
-            try core.onboardingSetFirstRunChoice(choice: picked.rawValue)
+            try await core.onboardingSetFirstRunChoice(choice: picked.rawValue)
         } catch {
             showToast("Could not save your choice", "Please try again.")
             return
         }
         choice = picked
-        // TODO(cloud): map `.cloudOnly` to the write-ups mode ("Cloud only") when the cloud workstream adds it, so a
-        // first Done opens the plan sheet and recordings wait on the device until there is a plan.
         screen = .microphone
         saveProgressNow()
         if FirstRun.downloadsModels(picked) { startDownloads() }
