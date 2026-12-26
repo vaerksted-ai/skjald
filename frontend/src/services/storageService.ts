@@ -43,7 +43,6 @@ export class StorageService {
    * @param startedAt - Real recording start time (RFC3339), or null if unavailable
    * @param endedAt - Real recording end time (RFC3339), or null if unavailable
    * @param summaryLanguage - The resolved summary language for this take (pinned default, else detected), or null
-   * @param expectedSpeakerCount - How many people the person said were in the room, or null for auto
    * @returns Promise with { meeting_id: string }
    */
   async saveMeeting(
@@ -53,8 +52,7 @@ export class StorageService {
     platform: string | null = null,
     startedAt: string | null = null,
     endedAt: string | null = null,
-    summaryLanguage: string | null = null,
-    expectedSpeakerCount: number | null = null
+    summaryLanguage: string | null = null
   ): Promise<SaveMeetingResponse> {
     return invoke<SaveMeetingResponse>('api_save_transcript', {
       meetingTitle,
@@ -65,8 +63,6 @@ export class StorageService {
       endedAt,
       // The outcome's language, so a cloud run (which has no webview in the loop) writes in it. Null: follow the transcript.
       summaryLanguage,
-      // The person's count, used as the split's ceiling on the Mac and the cap in the cloud. Null: work it out.
-      expectedSpeakerCount,
     });
   }
 
