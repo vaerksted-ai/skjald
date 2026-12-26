@@ -9,7 +9,7 @@ import path from "node:path";
 import { createSession } from "../src/accounts.js";
 import { createApp } from "../src/app.js";
 import { InvalidTransaction, type AppleVerifier, type VerifiedTransaction } from "../src/entitlements.js";
-import type { StripeClient } from "../src/stripe.js";
+import { applyEvent, type StripeClient, type StripeEvent } from "../src/stripe.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, type Pool } from "../src/db.js";
 import { standing } from "../src/tiers.js";
@@ -185,5 +185,54 @@ describe("S2: a second active subscription is refused", () => {
     const w = await signedIn();
     expect((await app().request("/v1/entitlements/apple", { method: "PUT", headers: w.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig: "orig-w", product: "p.cloud29", token: w.tok }) }) })).status).toBe(200);
     expect((await app().request("/v1/entitlements/apple", { method: "PUT", headers: w.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig: "orig-w", product: "p.cloud29", token: w.tok }) }) })).status).toBe(200);
+  });
+});
+
+// ---- S3: refunds and disputes end card access ----
+describe("S3: a Stripe refund or dispute ends access", () => {
+  const sec = (d: Date) => Math.floor(d.getTime() / 1000);
+  const cancelled: string[] = [];
+  const charges: Record<string, { id: string; customer: string; created: number }> = {};
+  const canceller = { cancelSubscription: async (id: string) => void cancelled.push(id), getCharge: async (id: string) => charges[id]! } as unknown as Parameters<typeof applyEvent>[3];
+  const ev = (type: string, object: Record<string, unknown>): StripeEvent => ({ id: `evt_${randomUUID()}`, type, created: sec(new Date()), data: { object } });
+  async function cardUser() {
+    const id = await account();
+    const customer = `cus_${randomUUID().slice(0, 8)}`;
+    await pool.query("UPDATE accounts SET stripe_customer_id = $2 WHERE id = $1", [id, customer]);
+    const orig = await insertSub(id, { ...live, provider: "stripe" });
+    return { id, customer, orig, chargeAt: sec(live.start) };
+  }
+  const plan = async (id: string) => (await standing(pool, cfg, id, new Date())).mode;
+
+  it("a full refund of the subscription payment ends access at once and cancels the Stripe subscription", async () => {
+    const u = await cardUser();
+    expect(await plan(u.id)).toBe("plan");
+    const out = await applyEvent(pool, cfg, ev("charge.refunded", { id: "ch_1", customer: u.customer, created: u.chargeAt, refunded: true, payment_intent: "pi_sub1" }), canceller);
+    expect(out).toBe("subscription_ended");
+    expect(cancelled).toContain(u.orig.replace("stripe:", ""));
+    expect(await plan(u.id)).toBe("trial");
+    expect((await pool.query("SELECT status, will_renew FROM subscriptions WHERE original_transaction_id = $1", [u.orig])).rows[0]).toEqual({ status: "revoked", will_renew: false });
+  });
+  it("a partial refund changes nothing, and neither does a refund of an old invoice", async () => {
+    const u = await cardUser();
+    expect(await applyEvent(pool, cfg, ev("charge.refunded", { id: "ch_2", customer: u.customer, created: u.chargeAt, refunded: false, payment_intent: "pi_x" }), canceller)).toBe("ignored");
+    expect(await applyEvent(pool, cfg, ev("charge.refunded", { id: "ch_3", customer: u.customer, created: sec(new Date(Date.now() - 90 * DAY)), refunded: true, payment_intent: "pi_old" }), canceller)).toBe("ignored");
+    expect(await plan(u.id)).toBe("plan");
+  });
+  it("a dispute ends access too (the charge is looked up, a dispute names no customer)", async () => {
+    const u = await cardUser();
+    charges.ch_d = { id: "ch_d", customer: u.customer, created: u.chargeAt };
+    const out = await applyEvent(pool, cfg, ev("charge.dispute.created", { id: "dp_1", charge: "ch_d", payment_intent: "pi_d" }), canceller);
+    expect(out).toBe("subscription_ended");
+    expect(await plan(u.id)).toBe("trial");
+  });
+  it("is idempotent per event, and a Stripe failure rolls the whole event back so Stripe retries it", async () => {
+    const u = await cardUser();
+    const e = ev("charge.refunded", { id: "ch_4", customer: u.customer, created: u.chargeAt, refunded: true, payment_intent: "pi_4" });
+    const failing = { cancelSubscription: async () => { throw new Error("stripe down"); }, getCharge: async () => ({}) } as unknown as Parameters<typeof applyEvent>[3];
+    await expect(applyEvent(pool, cfg, e, failing)).rejects.toThrow("stripe down");
+    expect(await plan(u.id)).toBe("plan"); // nothing was recorded
+    expect(await applyEvent(pool, cfg, e, canceller)).toBe("subscription_ended");
+    expect(await applyEvent(pool, cfg, e, canceller)).toBe("duplicate");
   });
 });

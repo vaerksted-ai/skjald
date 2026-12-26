@@ -157,12 +157,25 @@ async function recordTopup(client: { query: Pool["query"] }, cfg: Config, sessio
   return "topup";
 }
 
-/** The part of a Charge we read for a refund. */
+/** The part of a Charge we read for a refund or a dispute. */
 export interface StripeCharge {
   id: string;
   payment_intent?: string | null;
+  customer?: string | null;
+  /** Unix seconds. */
+  created?: number;
   refunded?: boolean;
 }
+
+/** The part of a Dispute we read. A dispute names its charge, not its customer. */
+export interface StripeDispute {
+  id: string;
+  charge?: string | null;
+  payment_intent?: string | null;
+}
+
+/** What applyEvent needs of the Stripe client when a refund or a dispute must stop a subscription that keeps billing. */
+export type StripeSubscriptionCanceller = Pick<StripeClient, "cancelSubscription" | "getCharge">;
 
 /**
  * A fully refunded card payment takes its top-up hours off the balance. A partial refund is left alone (the customer keeps the hours
@@ -177,12 +190,36 @@ async function refundTopup(client: { query: Pool["query"] }, charge: StripeCharg
   return (await refundTopups(client, "payment_intent", charge.payment_intent)) > 0 ? "topup_refunded" : "ignored";
 }
 
+/**
+ * Ends the card subscription that this charge paid for: access stops now (status revoked, period_end = now, like an Apple REFUND) and the
+ * Stripe subscription is cancelled, because otherwise it keeps billing and its next customer.subscription.updated would switch access back on.
+ * Only the subscription whose CURRENT period the charge paid for (charged since a day before the period began): a refund of an old invoice
+ * must not end a plan that is paid up. Throws when Stripe cannot be reached, so the whole event rolls back and Stripe retries it.
+ */
+async function endSubscriptionAccess(client: { query: Pool["query"] }, stripe: StripeSubscriptionCanceller | undefined, customerId: string, chargedAtSec: number | undefined, now: Date): Promise<"subscription_ended" | "ignored"> {
+  const { rows } = await client.query(
+    `SELECT original_transaction_id FROM subscriptions s JOIN accounts a ON a.id = s.account_id
+     WHERE a.stripe_customer_id = $1 AND s.provider = 'stripe' AND s.status IN ('active','grace','billing_retry')
+       AND ($2::timestamptz IS NULL OR s.period_start - interval '1 day' <= $2) FOR UPDATE OF s`,
+    [customerId, chargedAtSec ? new Date(chargedAtSec * 1000) : null],
+  );
+  for (const r of rows) {
+    const id = r.original_transaction_id as string;
+    await client.query("UPDATE subscriptions SET status = 'revoked', will_renew = false, period_end = LEAST(period_end, $2), updated_at = now() WHERE original_transaction_id = $1", [id, now]);
+    if (stripe) await stripe.cancelSubscription(id.replace(/^stripe:/, ""));
+    else log("error", "stripe_subscription_not_cancelled", { id, reason: "no Stripe client; it will keep billing" });
+  }
+  return rows.length > 0 ? "subscription_ended" : "ignored";
+}
+
 /** Records one webhook event. Returns what happened, for the log. Safe to call twice with the same event. */
 export async function applyEvent(
   pool: Pool,
   cfg: Config,
   event: StripeEvent,
-): Promise<"duplicate" | "ignored" | "recorded" | "no_account" | "topup" | "topup_refunded" | "topup_partial_refund"> {
+  stripe?: StripeSubscriptionCanceller,
+  now = new Date(),
+): Promise<"duplicate" | "ignored" | "recorded" | "no_account" | "topup" | "topup_refunded" | "topup_partial_refund" | "subscription_ended" | "subscription_partial_refund"> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -197,7 +234,27 @@ export async function applyEvent(
       return outcome;
     }
     if (event.type === "charge.refunded") {
-      const outcome = await refundTopup(client, event.data.object as unknown as StripeCharge);
+      const charge = event.data.object as unknown as StripeCharge;
+      let outcome: Awaited<ReturnType<typeof refundTopup>> | Awaited<ReturnType<typeof endSubscriptionAccess>> | "subscription_partial_refund" = await refundTopup(client, charge);
+      if (outcome === "ignored" && charge.customer) {
+        // Not a top-up: maybe a subscription payment. A full refund ends access; a partial one is a person's call (logged).
+        if (charge.refunded) outcome = await endSubscriptionAccess(client, stripe, charge.customer, charge.created, now);
+        else log("warn", "stripe_partial_refund", { charge: charge.id });
+      }
+      await client.query("COMMIT");
+      return outcome;
+    }
+    if (event.type === "charge.dispute.created") {
+      // A chargeback: the money is already taken back, so access ends at once (a won dispute does not bring it back by itself: a person re-grants).
+      const d = event.data.object as unknown as StripeDispute;
+      let outcome: "ignored" | "topup_refunded" | "subscription_ended" = "ignored";
+      if (d.payment_intent && (await refundTopups(client, "payment_intent", d.payment_intent)) > 0) outcome = "topup_refunded";
+      else if (d.charge) {
+        const charge = await stripe?.getCharge(d.charge);
+        if (charge?.customer) outcome = await endSubscriptionAccess(client, stripe, charge.customer, charge.created, now);
+        else if (!stripe) log("error", "stripe_dispute_unresolved", { dispute: d.id, reason: "no Stripe client" });
+      }
+      log("warn", "stripe_dispute", { dispute: d.id, outcome });
       await client.query("COMMIT");
       return outcome;
     }
@@ -345,6 +402,20 @@ export class StripeClient {
       allow_promotion_codes: "false",
     });
     return r.url;
+  }
+
+  /** A charge, to learn whose it is (a dispute names only the charge). */
+  async getCharge(chargeId: string): Promise<StripeCharge> {
+    return this.call<StripeCharge>("GET", `/v1/charges/${encodeURIComponent(chargeId)}`);
+  }
+
+  /** Stops a subscription now (a refund or a chargeback ended access: it must not bill again). Already cancelled counts as done. */
+  async cancelSubscription(subscriptionId: string): Promise<void> {
+    try {
+      await this.call("DELETE", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`);
+    } catch (e) {
+      if (!(e instanceof StripeError && e.status === 404)) throw e;
+    }
   }
 
   async createPortal(customerId: string, returnUrl: string): Promise<string> {

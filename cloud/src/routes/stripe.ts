@@ -27,7 +27,7 @@ export function registerStripeWebhookRoute(app: App, ctx: Ctx): void {
       return c.json({ error: "Invalid body" }, 400);
     }
     try {
-      const outcome = await applyEvent(ctx.pool, ctx.cfg, event);
+      const outcome = await applyEvent(ctx.pool, ctx.cfg, event, ctx.stripe, ctx.now());
       log("info", "stripe_event", { type: event.type, outcome });
       return c.json({ ok: true }, 200);
     } catch (e) {
