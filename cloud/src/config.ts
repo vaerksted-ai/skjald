@@ -57,6 +57,8 @@ const Env = z.object({
   // Comma-separated email domains whose accounts are on the Enterprise tier: no store subscription, billed outside the app.
   ENTERPRISE_EMAIL_DOMAINS: z.string().default("meshfirm.com"),
   IP_HASH_SALT: z.string().default("skjald-cloud"),
+  // 1: let NODE_ENV=production start with processing that is not EU pinned (see assertProductionSafe). A logged, explicit opt-out; leave unset.
+  ALLOW_NON_EU_PROCESSING: z.enum(["0", "1"]).default("0"),
   // Stripe, the way a Mac (or any non-App-Store) install buys a plan. Unset STRIPE_SECRET_KEY: the checkout and portal
   // routes answer 503. The webhook needs STRIPE_WEBHOOK_SECRET (the endpoint's signing secret, whsec_...).
   STRIPE_SECRET_KEY: z.string().optional(),
@@ -190,4 +192,24 @@ export function parseApiKeys(raw: string): Map<string, string> {
     keys.set(pair.slice(i + 1).trim(), pair.slice(0, i).trim());
   }
   return keys;
+}
+
+/**
+ * Refuses to start a production service that would quietly break its own privacy promises. Returns the problems (empty: fine).
+ * Not run in tests or development. `speechProviders` are the providers of every language route (Routes.providers()).
+ * - Speech to text: OpenRouter's transcription call has no provider pinning in this code (no zdr, no allow-list), so a production
+ *   service may only use azure-speech (a resource in an EU region) or openai-compatible (our own worker) routes, for every language.
+ * - Write-up: must be Bedrock with an eu. inference profile (the id and region are validated by the schema above).
+ * - Secrets: IP_HASH_SALT also keys the stored sign-in codes; the built-in default is public.
+ * ALLOW_NON_EU_PROCESSING=1 turns the first two into warnings (the caller logs them); the secret check never relaxes.
+ */
+export function assertProductionSafe(cfg: Config, speechProviders: string[]): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const euProblems: string[] = [];
+  if (cfg.NODE_ENV !== "production") return { errors, warnings: [] };
+  if (speechProviders.includes("openrouter")) euProblems.push("speech to text goes to OpenRouter, which this service cannot pin to the EU or to zero retention: set TRANSCRIBE_ROUTES with a \"default\" route (and one per language) of provider azure-speech (EU resource) or openai-compatible");
+  if (!cfg.OUTCOME_BEDROCK_MODEL_ID) euProblems.push("the write-up is not on the EU path: set OUTCOME_BEDROCK_MODEL_ID (eu. inference profile), BEDROCK_API_KEY and BEDROCK_REGION");
+  if (!cfg.IP_HASH_SALT || cfg.IP_HASH_SALT === "skjald-cloud" || cfg.IP_HASH_SALT.length < 16) errors.push("IP_HASH_SALT is empty, the public default or shorter than 16 characters: set a random value (openssl rand -hex 32)");
+  if (cfg.ALLOW_NON_EU_PROCESSING === "1") return { errors, warnings: euProblems };
+  return { errors: [...errors, ...euProblems.map((e) => `${e} (or ALLOW_NON_EU_PROCESSING=1 to run knowingly without EU pinning)`)], warnings: [] };
 }

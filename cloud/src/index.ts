@@ -1,8 +1,9 @@
 import { serve } from "@hono/node-server";
 import { mkdir } from "node:fs/promises";
-import { loadConfig } from "./config.js";
+import { assertProductionSafe, loadConfig } from "./config.js";
 import { createPool, migrate } from "./db.js";
 import { createApp } from "./app.js";
+import { Routes } from "./routes.js";
 import { OpenRouter } from "./openrouter.js";
 import { startWorker } from "./worker.js";
 import { startMetricsServer } from "./metrics.js";
@@ -13,6 +14,14 @@ import { createDanishEngine } from "./hviske.js";
 import { startSyncMaintenance } from "./sync/maintenance.js";
 
 const cfg = loadConfig();
+{
+  const safety = assertProductionSafe(cfg, new Routes(cfg).providers());
+  for (const w of safety.warnings) log("warn", "non_eu_processing", { note: w });
+  if (safety.errors.length) {
+    for (const e of safety.errors) log("error", "unsafe_production_config", { problem: e });
+    process.exit(1);
+  }
+}
 await mkdir(cfg.DATA_DIR, { recursive: true });
 const pool = createPool(cfg.DATABASE_URL);
 await migrate(pool);
