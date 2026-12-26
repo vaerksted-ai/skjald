@@ -813,8 +813,13 @@ mod offline {
                 }
             }
 
+            // Numbers for the diagnostics log, taken at each step (see `speaker_numbers`).
+            let found = crate::engines::speaker_numbers::VoiceStats::of_clusters(&segments, &cluster_embeddings);
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+            let merged_voices = segments.iter().map(|(_, _, voice)| *voice).collect::<HashSet<i32>>().len();
             let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
+            let kept = crate::engines::speaker_numbers::VoiceStats::of_clusters(&segments, &cluster_embeddings);
+            crate::engines::speaker_numbers::note_device_run(num_clusters, &found, merged_voices, &kept);
             Ok((segments, cluster_embeddings))
         })
         .await

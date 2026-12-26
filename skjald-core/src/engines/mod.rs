@@ -19,6 +19,7 @@ pub mod confidence;
 pub mod diarization;
 pub mod hviske;
 pub mod routing;
+pub mod speaker_numbers;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
 pub mod voiceprint;

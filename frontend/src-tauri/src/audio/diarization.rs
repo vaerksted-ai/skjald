@@ -15,6 +15,7 @@ pub use skjald_core::engines::diarization::{
     absorb_sliver_clusters, assign_speakers_to_transcripts, clustering_num_clusters, find_best_voice_match,
     label_and_persist_clusters, merge_similar_clusters, INTRA_MEETING_MERGE_THRESHOLD,
 };
+use skjald_core::engines::speaker_numbers::{note_device_run, VoiceStats};
 use crate::database::models::Transcript;
 use crate::database::repositories::meeting::MeetingsRepository;
 use crate::database::repositories::speaker::{SpeakersRepository, ME_SPEAKER_ID};
@@ -523,10 +524,19 @@ async fn run_offline_clustering(
                 }
             }
 
+            // Numbers for the log at each step (skjald_core::engines::speaker_numbers).
+            let found = VoiceStats::of_clusters(&segments, &cluster_embeddings);
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+            let merged_voices = segments
+                .iter()
+                .map(|(_, _, voice)| *voice)
+                .collect::<std::collections::HashSet<i32>>()
+                .len();
             // Noise (a cough, a few mis-clustered syllables) is not a participant: fold slivers into the
             // nearest real speaker, as the native app does.
             let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
+            let kept = VoiceStats::of_clusters(&segments, &cluster_embeddings);
+            note_device_run(num_clusters, &found, merged_voices, &kept);
 
             Ok((segments, cluster_embeddings))
         },
