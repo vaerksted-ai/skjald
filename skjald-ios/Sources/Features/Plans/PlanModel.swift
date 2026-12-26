@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// The plan (Free, Cloud 29 or Cloud 59) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
+/// The plan (Free, Cloud 39 or Cloud 79) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
 /// purchase that finishes outside it is seen wherever the plan is shown.
 ///
 /// This is purchase plumbing: the service decides what Cloud includes. A purchase of either plan needs

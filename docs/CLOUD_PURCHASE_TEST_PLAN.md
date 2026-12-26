@@ -12,10 +12,10 @@ The product ids this script checks (the same as `skjald-ios/Sources/Features/Pla
 
 | Product | Id | Price | Cloud hours a month |
 |---|---|---|---|
-| Cloud 29 | 3005 | 29 DKK | 4 h |
-| Cloud 59 | 3006 | 59 DKK | 9 h |
+| Cloud 39 | 3005 | 39 DKK | 6 h |
+| Cloud 79 | 3006 | 79 DKK | 14 h |
 | Cloud Unlimited | 3007 | 149 DKK | shown as unlimited; the 60 h fair use is stated only in the terms, never as an hour meter in the app |
-| Top-up (consumable) | 3008 | 60 DKK | 10 h, one pack per purchase |
+| Top-up (consumable) | 3008 | 70 DKK | 10 h, one pack per purchase |
 
 3002 (Standard), 3003 (Business) and 3004 (Minimum) are retired: not sold, still mapped on the server while anyone holds one. The
 older steps below that name them (and the plan counts) predate this ladder and have not been rewritten; use 3005/3006/3007 for
@@ -24,8 +24,8 @@ the subscription steps and 3008 for the top-up step.
 ## 0. Before you start
 
 - **Paid Apple Developer Program**, the Paid Applications agreement signed (tax and banking), the app record `skjald.vaerksted.ai`,
-  one subscription group with **3005** (Cloud 29, 1 month, 29 DKK), **3006** (Cloud 59, 1 month, 59 DKK) and **3007** (Cloud Unlimited,
-  1 month, 149 DKK), plus the consumable **3008** (top-up, 60 DKK), each with a localisation and a review screenshot. **No introductory offer, no free trial, on any of them** (the rule; also
+  one subscription group with **3005** (Cloud 39, 1 month, 39 DKK), **3006** (Cloud 79, 1 month, 79 DKK) and **3007** (Cloud Unlimited,
+  1 month, 149 DKK), plus the consumable **3008** (top-up, 70 DKK), each with a localisation and a review screenshot. **No introductory offer, no free trial, on any of them** (the rule; also
   in `Skjald.storekit`). Business is level 1 in the group, Standard level 2, Minimum level 3 (`groupNumber` in `Skjald.storekit`).
 - **Sandbox Apple Account**: App Store Connect > Users and Access > Sandbox > Test Accounts > +. Use a new address you control
   that is not an Apple ID. Pick the DK territory so the price is in DKK.
