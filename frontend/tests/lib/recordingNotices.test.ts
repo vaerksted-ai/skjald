@@ -62,7 +62,7 @@ describe('recovery notices while recording', () => {
     expect(longNotice(null, 'Mac').body).toBe('Long recordings are saved in chunks, so nothing is lost if the Mac dies.');
   });
 
-  it('says the same as the native app when the phone is hot or in Low Power Mode', () => {
+  test('says the same as the native app when the phone is hot or in Low Power Mode', () => {
     expect(deviceLoadNotice(true, 'phone').title).toBe('The phone is hot');
     expect(deviceLoadNotice(false, 'iPad').tag).toBe('Low Power Mode');
   });
