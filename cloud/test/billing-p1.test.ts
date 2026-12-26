@@ -6,6 +6,10 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createSession } from "../src/accounts.js";
+import { createApp } from "../src/app.js";
+import { InvalidTransaction, type AppleVerifier, type VerifiedTransaction } from "../src/entitlements.js";
+import type { StripeClient } from "../src/stripe.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, type Pool } from "../src/db.js";
 import { standing } from "../src/tiers.js";
@@ -28,6 +32,9 @@ beforeAll(async () => {
     API_KEYS: "skjald:static-key",
     DATA_DIR: path.join(dir, "data"),
     TRIAL_WORDS: "0",
+    APPLE_PRODUCT_TIERS: JSON.stringify({ "p.cloud29": "cloud29", "p.cloud59": "cloud59" }),
+    STRIPE_SECRET_KEY: "sk_test_x",
+    STRIPE_WEBHOOK_SECRET: "whsec_test",
   });
   pool = createPool(cfg.DATABASE_URL);
   await migrate(pool);
@@ -116,5 +123,67 @@ describe("A2: a late renewal notice does not cut off a paying customer", () => {
     await recordJobUsage(pool, cfg, { id: job, accountId: a, words: 25, audioSeconds: 10, costUsd: 0 }, now);
     const r = await pool.query("SELECT on_trial FROM usage_words WHERE job_id = $1", [job]);
     expect(r.rows[0].on_trial).toBe(false);
+  });
+});
+
+// ---- S2: one paid plan at a time ----
+const fakeApple: AppleVerifier = {
+  async verify(str) {
+    let o: { orig: string; product: string; token: string };
+    try { o = JSON.parse(str); } catch { throw new InvalidTransaction("bad"); }
+    const tx: VerifiedTransaction = {
+      originalTransactionId: o.orig, transactionId: `${o.orig}-1`, productId: o.product, bundleId: cfg.APPLE_BUNDLE_ID, environment: "Sandbox",
+      expiresAt: new Date(Date.now() + 20 * DAY), originalPurchaseDate: new Date(Date.now() - 10 * DAY), purchaseDate: new Date(Date.now() - 10 * DAY), revoked: false, appAccountToken: o.token,
+    };
+    return tx;
+  },
+  async verifyNotification() { throw new InvalidTransaction("unused"); },
+};
+const checkoutCalls: string[] = [];
+const fakeStripe = {
+  createCustomer: async (id: string) => (checkoutCalls.push("customer"), `cus_${id}`),
+  priceIdForLookupKey: async () => "price_x",
+  createCheckout: async () => (checkoutCalls.push("checkout"), "https://checkout.stripe.test/c/1"),
+} as unknown as StripeClient;
+const app = () => createApp(pool, cfg, { apple: fakeApple, stripe: fakeStripe });
+const signedIn = async () => {
+  const id = await account();
+  const token = await createSession(pool, cfg, id, { platform: "ios", appVersion: "1.0" }, new Date());
+  const tok = (await pool.query("SELECT app_account_token FROM accounts WHERE id = $1", [id])).rows[0].app_account_token as string;
+  return { id, tok, h: { "content-type": "application/json", "x-skjald-client": "ios/1.0", authorization: `Bearer ${token}` } };
+};
+const live = { start: new Date(Date.now() - 5 * DAY), end: new Date(Date.now() + 25 * DAY) };
+
+describe("S2: a second active subscription is refused", () => {
+  it("card checkout answers 409 already_subscribed while an App Store plan is live, and starts when there is none", async () => {
+    const u = await signedIn();
+    await insertSub(u.id, { ...live, provider: "apple" });
+    const r = await app().request("/v1/billing/checkout", { method: "POST", headers: u.h, body: JSON.stringify({ tier: "cloud29" }) });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ code: "already_subscribed", source: "apple" });
+    expect(checkoutCalls).not.toContain("checkout");
+    const v = await signedIn();
+    expect((await app().request("/v1/billing/checkout", { method: "POST", headers: v.h, body: JSON.stringify({ tier: "cloud29" }) })).status).toBe(200);
+  });
+  it("card checkout is refused while a card plan is live, but not once it has expired or been refunded", async () => {
+    const u = await signedIn();
+    const sid = await insertSub(u.id, { ...live, provider: "stripe" });
+    const ask = () => app().request("/v1/billing/checkout", { method: "POST", headers: u.h, body: JSON.stringify({ tier: "cloud59" }) });
+    expect((await ask()).status).toBe(409);
+    await pool.query("UPDATE subscriptions SET status = 'revoked' WHERE original_transaction_id = $1", [sid]);
+    expect((await ask()).status).toBe(200);
+  });
+  it("binding an App Store transaction is refused (409 already_subscribed) while a card plan is live; the same plan can be bound again", async () => {
+    const u = await signedIn();
+    await insertSub(u.id, { ...live, provider: "stripe" });
+    const put = (orig: string) => app().request("/v1/entitlements/apple", { method: "PUT", headers: u.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig, product: "p.cloud29", token: u.tok }) }) });
+    const r = await put("orig-second");
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ code: "already_subscribed" });
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'orig-second'")).rowCount).toBe(0);
+    // With no other live plan, binding works, and a restore of the same transaction is not "a second one".
+    const w = await signedIn();
+    expect((await app().request("/v1/entitlements/apple", { method: "PUT", headers: w.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig: "orig-w", product: "p.cloud29", token: w.tok }) }) })).status).toBe(200);
+    expect((await app().request("/v1/entitlements/apple", { method: "PUT", headers: w.h, body: JSON.stringify({ signedTransaction: JSON.stringify({ orig: "orig-w", product: "p.cloud29", token: w.tok }) }) })).status).toBe(200);
   });
 });

@@ -2,7 +2,7 @@ import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import type { VerifiedNotification, VerifiedTransaction } from "./entitlements.js";
 import { log } from "./log.js";
-import { productTierId, refundTopups, SUB_COLUMNS, subFromRow, type SubStatus, type Subscription } from "./tiers.js";
+import { hasAccess, productTierId, refundTopups, SUB_COLUMNS, subFromRow, type SubStatus, type Subscription } from "./tiers.js";
 
 type Db = { query: Pool["query"] };
 
@@ -62,7 +62,13 @@ const txEnd = (tx: VerifiedTransaction) => tx.expiresAt ?? FOREVER;
 
 export type BindResult =
   | { ok: true; subscription: Subscription }
-  | { ok: false; reason: "bound_elsewhere" | "token_mismatch" };
+  | { ok: false; reason: "bound_elsewhere" | "token_mismatch" | "already_subscribed" };
+
+/** Another subscription of this account that currently gives access (either provider), other than `exceptOriginalTransactionId`. */
+export async function otherLiveSubscription(db: Db, accountId: string, exceptOriginalTransactionId: string | null, now: Date): Promise<Subscription | null> {
+  const { rows } = await db.query(`SELECT ${SUB_COLUMNS} FROM subscriptions WHERE account_id = $1 AND original_transaction_id <> $2`, [accountId, exceptOriginalTransactionId ?? ""]);
+  return rows.map(subFromRow).find((s) => hasAccess(s, now)) ?? null;
+}
 
 /**
  * PUT /v1/entitlements/apple: binds a verified transaction to the signed-in account (the product was already checked).
@@ -83,6 +89,12 @@ export async function bindTransaction(pool: Pool, cfg: Config, accountId: string
     if (cur?.accountId && cur.accountId !== accountId) {
       await client.query("ROLLBACK");
       return { ok: false, reason: "bound_elsewhere" };
+    }
+    // One paid plan at a time, across both stores: a second live subscription would be paid for twice and only the higher tier used.
+    // (A re-bind of the same subscription, and a resubscribe on the same original transaction, are not "second".)
+    if (!tx.revoked && txEnd(tx) > now && (await otherLiveSubscription(client, accountId, tx.originalTransactionId, now))) {
+      await client.query("ROLLBACK");
+      return { ok: false, reason: "already_subscribed" };
     }
     const fresh: Pick<Fields, "status" | "periodStart" | "periodEnd" | "productId" | "willRenew" | "nextProductId"> = {
       status: tx.revoked ? "revoked" : txEnd(tx) > now ? "active" : "expired",

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { App, Ctx } from "../context.js";
 import { log } from "../log.js";
+import { otherLiveSubscription } from "../subscriptions.js";
 import { standing } from "../tiers.js";
 import { applyEvent, priceTiers, StripeError, verifySignature, type StripeEvent } from "../stripe.js";
 
@@ -96,6 +97,12 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
     if (!body.success) return c.json({ error: 'Send {"tier":"personal"|"business"|"cloud29"|"cloud59"|"cloudunlimited"}' }, 400);
     const lookupKey = Object.entries(priceTiers(cfg)).find(([, tier]) => tier === body.data.tier)?.[0];
     if (!lookupKey) return c.json({ error: "That plan is not for sale here" }, 422);
+    // One paid plan at a time, whichever store sold it: the client checks too, but the server is the authority.
+    const live = await otherLiveSubscription(pool, accountId, null, ctx.now());
+    if (live) {
+      const where = live.provider === "apple" ? "in Settings on your device (App Store)" : "on the billing page";
+      return c.json({ error: `This account already has an active Skjald Cloud plan. To change it, manage it ${where}.`, code: "already_subscribed", source: live.provider }, 409);
+    }
     try {
       const url = await ctx.stripe.createCheckout({
         customerId: await customerFor(accountId),

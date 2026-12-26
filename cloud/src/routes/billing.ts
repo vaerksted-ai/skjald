@@ -47,6 +47,7 @@ export function registerBillingRoutes(app: App, ctx: Ctx): void {
     if (tx.bundleId !== cfg.APPLE_BUNDLE_ID || !tierId || !tiers.has(tierId)) return c.json({ error: "Transaction is for another app or product" }, 422);
     const r = await bindTransaction(pool, cfg, accountId, tx, now());
     if (!r.ok) {
+      if (r.reason === "already_subscribed") return c.json({ error: "This account already has an active Skjald Cloud plan. Cancel it first (App Store subscriptions in Settings on your device, card plans in the billing page), then subscribe again.", code: "already_subscribed" }, 409);
       return c.json({ error: r.reason === "token_mismatch" ? "This purchase was made by another account" : "This subscription is already used by another account" }, 409);
     }
     const s = r.subscription;

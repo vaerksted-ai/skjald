@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import { log } from "./log.js";
+import { otherLiveSubscription } from "./subscriptions.js";
 import { refundTopups, type SubStatus } from "./tiers.js";
 
 /**
@@ -237,6 +238,8 @@ export async function applyEvent(
        WHERE subscriptions.last_notification_at IS NULL OR subscriptions.last_notification_at <= EXCLUDED.last_notification_at`,
       [accountId, f.originalTransactionId, f.productId, f.tierId, f.status, f.originalPurchaseDate, f.periodStart, f.periodEnd, f.willRenew, f.environment, new Date(event.created * 1000)],
     );
+    // The webhook cannot refuse a payment that already happened: say so loudly, so a person can refund the duplicate.
+    if (f.status === "active" && (await otherLiveSubscription(client, accountId, f.originalTransactionId, new Date()))) log("warn", "double_subscription", { accountId, subscription: f.originalTransactionId });
     await client.query("COMMIT");
     return "recorded";
   } catch (e) {
