@@ -14,7 +14,7 @@
 //! erasure receipts are not user content and stay: the dialog says so.
 
 use super::erasure::{compact, delete_session_rows, RUNNING};
-use crate::settings::retention::{inside_roots, remove_session_files};
+use crate::settings::retention::{folders_under_roots, remove_session_files, resolve_session_folder};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
@@ -35,6 +35,12 @@ pub struct WipeReport {
     /// Session folders that are still on disk afterwards (outside the recordings
     /// folders, or holding files Skjald did not write).
     pub folders_left: usize,
+    /// Sessions whose folder could not be found on disk at all (neither at the stored path nor by
+    /// name under the current recordings folders). Nothing was removed for them.
+    pub folders_not_found: usize,
+    /// Folders no session pointed at (left behind after a restore or an interrupted delete) that
+    /// were swept out of the recordings folders.
+    pub orphan_folders_removed: usize,
     pub vocabulary_deleted: usize,
     pub dictations_deleted: usize,
     /// Voices removed (named or not), each with its voice print.
@@ -78,18 +84,43 @@ pub async fn wipe(
     progress(0, total);
     for (i, row) in targets.iter().enumerate() {
         // Files first: once the row is gone nothing points at the folder any more.
-        if let Some(folder) = row.folder_path.as_deref() {
-            let folder = Path::new(folder);
-            if inside_roots(folder, roots) {
-                remove_session_files(folder, roots);
-            }
-            if folder.exists() {
-                report.folders_left += 1;
+        if let Some(stored) = row.folder_path.as_deref() {
+            match resolve_session_folder(Path::new(stored), roots) {
+                Some(folder) => {
+                    remove_session_files(&folder, roots);
+                    if folder.exists() {
+                        report.folders_left += 1;
+                    }
+                }
+                None if Path::new(stored).exists() => report.folders_left += 1, // outside the recordings folders
+                None => report.folders_not_found += 1,
             }
         }
         delete_session_rows(&mut conn, &row.id).await.map_err(db)?;
         report.sessions_deleted += 1;
         progress(i + 1, total);
+    }
+
+    // Folders nothing points at any more. Held sessions are still rows, so their folders (matched
+    // by name, like above) are kept.
+    let keep: std::collections::HashSet<String> =
+        sqlx::query_as::<_, (String,)>("SELECT folder_path FROM meetings WHERE folder_path IS NOT NULL")
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .filter_map(|(p,)| Path::new(&p).file_name().map(|n| n.to_string_lossy().to_string()))
+            .collect();
+    for (name, path) in folders_under_roots(roots) {
+        if keep.contains(&name) {
+            continue;
+        }
+        remove_session_files(&path, roots);
+        if path.exists() {
+            report.folders_left += 1;
+        } else {
+            report.orphan_folders_removed += 1;
+        }
     }
 
     report.dictations_deleted = sqlx::query("DELETE FROM dictations")
@@ -237,6 +268,49 @@ mod tests {
         assert_eq!(count(&pool, "dictionary").await, 0);
         assert!(!root.join("a").exists() && !root.join("b").exists());
         assert_eq!(*seen.lock().unwrap(), vec![(0, 2), (1, 2), (2, 2)]);
+    }
+
+    #[tokio::test]
+    async fn finds_folders_by_name_when_the_container_moved_and_sweeps_orphans() {
+        let pool = test_pool().await;
+        let root = tmp("moved");
+        // The row points at the old container; the files live under the current root.
+        let old = tmp("oldcontainer").join("Standup_2026");
+        session(&pool, "a", &old, false).await;
+        std::fs::rename(&old, root.join("Standup_2026")).unwrap();
+        // A held session whose folder also moved must survive the sweep.
+        let old_held = tmp("oldheld").join("Evidence_2026");
+        session(&pool, "h", &old_held, true).await;
+        std::fs::rename(&old_held, root.join("Evidence_2026")).unwrap();
+        // A folder no row points at, and a session whose files are gone entirely.
+        std::fs::create_dir_all(root.join("Orphan_2026")).unwrap();
+        std::fs::write(root.join("Orphan_2026").join("audio.mp4"), b"x").unwrap();
+        let gone = tmp("gonecontainer").join("Gone_2026");
+        session(&pool, "gone", &gone, false).await;
+        std::fs::remove_dir_all(&gone).unwrap();
+
+        let report = wipe(&pool, &[root.clone()], |_, _| {}).await.unwrap();
+        assert_eq!(report.sessions_deleted, 2);
+        assert_eq!(report.sessions_held, 1);
+        assert_eq!(report.folders_not_found, 1);
+        assert_eq!(report.orphan_folders_removed, 1);
+        assert_eq!(report.folders_left, 0);
+        assert!(!root.join("Standup_2026").exists());
+        assert!(!root.join("Orphan_2026").exists());
+        assert!(root.join("Evidence_2026").join("audio.mp4").exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_sweep_never_follows_a_symlink_out_of_the_recordings_folder() {
+        let pool = test_pool().await;
+        let root = tmp("link");
+        let outside = tmp("outside");
+        std::fs::write(outside.join("precious.json"), b"{}").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("Sneaky_2026")).unwrap();
+        let report = wipe(&pool, &[root.clone()], |_, _| {}).await.unwrap();
+        assert_eq!(report.orphan_folders_removed, 0);
+        assert!(outside.join("precious.json").exists());
     }
 
     #[tokio::test]
