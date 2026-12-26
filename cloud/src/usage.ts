@@ -1,6 +1,6 @@
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
-import { decide, RENEWAL_TOLERANCE_SQL, standing, type SubmitDecision } from "./tiers.js";
+import { decide, RENEWAL_TOLERANCE_SQL, standing, type Queryable, type SubmitDecision } from "./tiers.js";
 import type { ResultLine } from "./types.js";
 
 /**
@@ -28,7 +28,7 @@ export function countWords(lines: ResultLine[], language: string | null): number
 export const estimateWords = (audioSeconds: number, wordsPerMinute = 150): number => Math.max(1, Math.ceil((audioSeconds / 60) * wordsPerMinute));
 
 /** The account's check at submit (and, with the real duration, in the worker). `excludeJobId`: the job's own reservation is not counted against it. */
-export async function checkQuota(pool: Pool, cfg: Config, accountId: string, audioSeconds: number, now = new Date(), excludeJobId?: string): Promise<SubmitDecision & { reserveWords: number }> {
+export async function checkQuota(pool: Queryable, cfg: Config, accountId: string, audioSeconds: number, now = new Date(), excludeJobId?: string): Promise<SubmitDecision & { reserveWords: number }> {
   const reserveWords = estimateWords(audioSeconds, cfg.WORDS_PER_AUDIO_MINUTE);
   const st = await standing(pool, cfg, accountId, now, excludeJobId);
   return { ...decide(st, reserveWords), reserveWords };
@@ -53,7 +53,8 @@ export async function reserveJob(
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`quota:${job.accountId}`]);
-    const d = await checkQuota(pool, cfg, job.accountId, job.audioSeconds, now);
+    // On the locked connection, never the pool: a second connection per caller exhausts the pool when as many uploads as it holds arrive at once.
+    const d = await checkQuota(client, cfg, job.accountId, job.audioSeconds, now);
     if (d.ok) {
       await client.query(
         "INSERT INTO jobs (id, app_id, install_id, account_id, est_seconds, reserved_words, request, status, locked_by) VALUES ($1,$2,$3,$4,$5,$6,'{}','receiving',$7)",

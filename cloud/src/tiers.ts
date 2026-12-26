@@ -2,6 +2,9 @@ import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import { periodFor } from "./quota.js";
 
+/** A pool or a single checked-out connection: standing() can run on either, so a caller holding a lock can keep every query on its own connection. */
+export type Queryable = { query: Pool["query"] };
+
 export interface Tier {
   id: string;
   name: string;
@@ -77,7 +80,7 @@ export function productTierId(cfg: Pick<Config, "APPLE_PRODUCT_TIERS">, productI
   return typeof v === "string" ? v : undefined;
 }
 
-export async function loadTiers(pool: Pool): Promise<Map<string, Tier>> {
+export async function loadTiers(pool: Queryable): Promise<Map<string, Tier>> {
   const { rows } = await pool.query("SELECT id, name, words_per_period, rank FROM tiers WHERE active ORDER BY rank");
   return new Map(rows.map((r) => [r.id as string, { id: r.id, name: r.name, wordsPerPeriod: Number(r.words_per_period), rank: r.rank }]));
 }
@@ -118,7 +121,7 @@ export function isEnterpriseEmail(cfg: Pick<Config, "ENTERPRISE_EMAIL_DOMAINS">,
 }
 
 /** The organization whose live contract covers this email's domain, if any. */
-export async function organizationFor(pool: Pool, email: string | null | undefined, now: Date): Promise<{ id: string; name: string; poolWords: number; contractEnd: Date | null } | null> {
+export async function organizationFor(pool: Queryable, email: string | null | undefined, now: Date): Promise<{ id: string; name: string; poolWords: number; contractEnd: Date | null } | null> {
   const at = email ? email.lastIndexOf("@") : -1;
   if (at < 0) return null;
   const { rows } = await pool.query(
@@ -138,7 +141,7 @@ const HOLDING = "(status IN ('queued','transcribing','writing') OR (status = 're
 const RESERVED_SQL = `SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND ${HOLDING} AND ($2::uuid IS NULL OR id <> $2)`;
 
 /** Words that count against an account right now: this is the one place the rule lives. */
-export async function standing(pool: Pool, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
+export async function standing(pool: Queryable, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
   const tiers = await loadTiers(pool);
   const enterprise = tiers.get(ENTERPRISE_TIER_ID);
   if (enterprise) {

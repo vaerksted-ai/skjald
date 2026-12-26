@@ -4,6 +4,7 @@ vi.setConfig({ testTimeout: 60_000 });
 import EmbeddedPostgres from "embedded-postgres";
 import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
+import pgDriver from "pg";
 import os from "node:os";
 import path from "node:path";
 import { createSession } from "../src/accounts.js";
@@ -255,6 +256,21 @@ describe("quota reservation is atomic and made before the upload", () => {
       const held = await pool.query("SELECT count(*)::int AS n, sum(reserved_words)::int AS w FROM jobs WHERE account_id = $1 AND status = 'receiving'", [a]);
       expect(held.rows[0]).toEqual({ n: 2, w: 300 });
     } finally {
+      await pool.query("UPDATE tiers SET words_per_period = 36000 WHERE id = 'cloud29'");
+    }
+  });
+  it("more parallel reservations than the pool holds do not hang: the check runs on the locked connection", async () => {
+    const a = await planWith(400);
+    // A pool of 3 connections and 12 simultaneous reservations: if the check asked the pool for a second connection while the first is held, all 3 would wait for a 4th for ever.
+    const limited = new pgDriver.Pool({ connectionString: cfg.DATABASE_URL, max: 3 });
+    try {
+      const r = await Promise.race([
+        Promise.all(Array.from({ length: 12 }, () => reserveJob(limited, cfg, { id: randomUUID(), appId: `account:${a}`, installId: null, accountId: a, audioSeconds: 60, instanceId: "i1" }))),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error("reservations hung on a small pool")), 15_000)),
+      ]);
+      expect(r.filter((d) => d.ok)).toHaveLength(2);
+    } finally {
+      await limited.end().catch(() => {});
       await pool.query("UPDATE tiers SET words_per_period = 36000 WHERE id = 'cloud29'");
     }
   });
