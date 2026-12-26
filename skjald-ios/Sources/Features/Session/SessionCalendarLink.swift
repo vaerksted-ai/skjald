@@ -232,7 +232,7 @@ struct CalendarSuggestionCard: View {
                             .foregroundStyle(SessionStyle.onSunset)
                             .padding(.horizontal, 18)
                             .frame(minHeight: 44)
-                            .background(Theme.sunset, in: Capsule())
+                            .background(Theme.sunsetDeep, in: Capsule())
                     }
                     .sessionPress()
                     SessionOutlineButton(title: "Choose another", horizontal: 16) { link.openSheet() }

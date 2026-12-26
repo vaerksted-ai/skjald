@@ -140,7 +140,7 @@ export function PickSpeakerDialog({
                 type="button"
                 disabled={!typed || busy}
                 onClick={() => void run(() => onNew(typed, scopeEvery, true))}
-                className="press min-h-11 rounded-full bg-sunset px-[22px] text-[0.875rem] font-semibold text-on-sunset disabled:opacity-40"
+                className="press min-h-11 rounded-full bg-sunset-deep px-[22px] text-[0.875rem] font-semibold text-on-sunset disabled:opacity-40"
               >
                 This is me
               </button>

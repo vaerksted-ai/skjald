@@ -50,8 +50,6 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 
 Skjald is a privacy-first AI meeting assistant that runs on your own device by default. It captures your meetings, transcribes them in real-time, and generates summaries, and nothing leaves your device unless you choose the optional Skjald Cloud plan and set a meeting to process in the cloud (see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md)). That makes it a fit for professionals who need to keep control of sensitive conversations.
 
-Skjald is based on [Meetily](https://github.com/Zackriya-Solutions/meetily) by [Zackriya Solutions](https://github.com/Zackriya-Solutions), which is released under the MIT License. See [Acknowledgments](#acknowledgments).
-
 Skjald is two apps over one Rust core: a **Mac app** (Tauri) and a **native iPhone and iPad app** (SwiftUI). They share the core in `skjald-core/`. We plan to support Windows and Linux too, but those apps are not released yet.
 
 ## Why Skjald?
@@ -149,11 +147,14 @@ For more details, see the [Architecture documentation](docs/architecture.md).
 
 ## License
 
-MIT License - Feel free to use this project for your own purposes. Skjald is derived from Meetily (Copyright (c) 2024 Zackriya Solutions) and keeps its original license; see [LICENSE.md](LICENSE.md).
+Skjald is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md), copyright Mesh Firm ApS. It is not open source. Commercial use, including use in a business, needs a written licence from Mesh Firm ApS. See [SUPPORT.md](SUPPORT.md) to ask for one.
+
+Some parts are under other licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The licence covers the code, not the name or the logo. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Acknowledgments
 
-- Skjald is a fork of [Meetily](https://github.com/Zackriya-Solutions/meetily) by [Zackriya Solutions](https://github.com/Zackriya-Solutions). Thank you for building the foundation this project grew from.
 - We borrowed some code from [Whisper.cpp](https://github.com/ggerganov/whisper.cpp).
 - We borrowed some code from [Screenpipe](https://github.com/mediar-ai/screenpipe).
 - We borrowed some code from [transcribe-rs](https://crates.io/crates/transcribe-rs).

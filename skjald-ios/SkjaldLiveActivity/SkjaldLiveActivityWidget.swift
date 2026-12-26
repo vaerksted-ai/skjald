@@ -17,6 +17,8 @@ private let sheet = Color(red: 30 / 255, green: 27 / 255, blue: 52 / 255)  // th
 private let fg = Color(red: 243 / 255, green: 238 / 255, blue: 246 / 255)  // #F3EEF6
 private let dim = Color(red: 145 / 255, green: 137 / 255, blue: 176 / 255)  // #9189B0
 private let sunset = LinearGradient(colors: [amber, pink, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+/// #B8336E, #7A2E8F, #3D2A8F: behind the Stop label, where white needs 4.5:1.
+private let sunsetDeep = LinearGradient(colors: [Color(red: 184/255, green: 51/255, blue: 110/255), Color(red: 122/255, green: 46/255, blue: 143/255), Color(red: 61/255, green: 42/255, blue: 143/255)], startPoint: .topLeading, endPoint: .bottomTrailing)
 
 @main
 struct SkjaldLiveActivityBundle: WidgetBundle {
@@ -145,7 +147,7 @@ private struct StopButton: View {
       if wide {
         Text("Stop").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
           .frame(maxWidth: .infinity).frame(height: 40)
-          .background(Capsule().fill(sunset))
+          .background(Capsule().fill(sunsetDeep))
       } else {
         RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 14, height: 14)
           .frame(width: 44, height: 44).background(Circle().fill(pink))

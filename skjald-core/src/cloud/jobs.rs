@@ -402,10 +402,13 @@ pub struct JobInput<'a> {
     pub summary_language: Option<String>,
     pub vocabulary: Vec<String>,
     pub markers_ms: Vec<u64>,
+    /// How many people the person said were in the room; None lets the service work it out.
+    pub speaker_count: Option<u32>,
 }
 
 /// The job request: the language to transcribe in, the meeting's summary language (`summaryLanguage`
-/// on the wire; absent lets the model follow the transcript), vocabulary and markers.
+/// on the wire; absent lets the model follow the transcript), vocabulary, markers, and the person's
+/// expected speaker count (`speakerCount`; absent lets the service work it out).
 pub fn build_job_request(input: &JobInput<'_>) -> JobRequest {
     JobRequest {
         language: input.language.filter(|l| !l.is_empty()).unwrap_or("auto").to_string(),
@@ -413,7 +416,21 @@ pub fn build_job_request(input: &JobInput<'_>) -> JobRequest {
         markers_ms: input.markers_ms.clone(),
         source: device_source(input.watch).to_string(),
         summary_language: input.summary_language.clone().filter(|l| !l.trim().is_empty()),
+        speaker_count: input.speaker_count,
     }
+}
+
+/// How many people the person said were in the meeting, if the row still has it.
+pub async fn expected_speaker_count(pool: &SqlitePool, meeting_id: &str) -> Option<u32> {
+    sqlx::query_scalar::<_, Option<i64>>("SELECT expected_speaker_count FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n > 0)
 }
 
 /// What a finished job gives back, in the shapes the app stores.
@@ -685,6 +702,9 @@ pub async fn start_job(
         return Ok(true);
     }
     pending::begin(&pool, meeting_id, &audio_path.to_string_lossy()).await.map_err(|e| format!("Could not start the job: {e}"))?;
+    // The audio goes up from here on. The mark is written before the service answers, so a failed or
+    // cancelled upload still tells the Session tag that Cloud had a hand in the meeting.
+    super::processing::mark_cloud_upload_started(&pool, meeting_id).await;
 
     let env = env.clone();
     let meeting_id = meeting_id.to_string();
@@ -742,6 +762,9 @@ pub async fn start_retranscribe(
     SummaryProcessesRepository::create_or_reset_process(&pool, meeting_id, started_at)
         .await
         .map_err(|e| format!("Could not start the outcome: {e}"))?;
+    // The whole recording goes up from here on, and it keeps no `cloud_jobs` row: the mark is what
+    // tells the Session tag that Cloud had a hand in the meeting if this run fails.
+    super::processing::mark_cloud_upload_started(&pool, meeting_id).await;
 
     let env = env.clone();
     let meeting_id = meeting_id.to_string();
@@ -779,7 +802,15 @@ async fn run_retranscribe(
     let vocabulary = DictionaryRepository::top_terms(pool, VOCABULARY_LIMIT).await.unwrap_or_default();
     let language = language_for_job(language.or_else(seams::language_preference));
     let watch = is_watch(pool, meeting_id).await;
-    let input = JobInput { audio_path, language: language.as_deref(), watch, summary_language: None, vocabulary, markers_ms: Vec::new() };
+    let input = JobInput {
+        audio_path,
+        language: language.as_deref(),
+        watch,
+        summary_language: None,
+        vocabulary,
+        markers_ms: Vec::new(),
+        speaker_count: expected_speaker_count(pool, meeting_id).await,
+    };
     let progress_env = env.clone();
     let progress_id = meeting_id.to_string();
     let out = run_job(processor, &input, None, flag_cancelled(&cancel), POLL_EVERY, move |done, total| {
@@ -843,7 +874,15 @@ async fn run(
         .unwrap_or_default();
     let language = language_for_job(language.or_else(seams::language_preference));
     let watch = is_watch(pool, meeting_id).await;
-    let input = JobInput { audio_path, language: language.as_deref(), watch, summary_language, vocabulary, markers_ms };
+    let input = JobInput {
+        audio_path,
+        language: language.as_deref(),
+        watch,
+        summary_language,
+        vocabulary,
+        markers_ms,
+        speaker_count: expected_speaker_count(pool, meeting_id).await,
+    };
 
     let progress_env = env.clone();
     let progress_id = meeting_id.to_string();
@@ -1430,7 +1469,28 @@ mod tests {
     }
 
     fn input(path: &Path) -> JobInput<'_> {
-        JobInput { audio_path: path, language: Some("da"), watch: false, summary_language: Some("en".into()), vocabulary: vec!["Skjald".into()], markers_ms: vec![1500] }
+        JobInput {
+            audio_path: path,
+            language: Some("da"),
+            watch: false,
+            summary_language: Some("en".into()),
+            vocabulary: vec!["Skjald".into()],
+            markers_ms: vec![1500],
+            speaker_count: Some(6),
+        }
+    }
+
+    #[test]
+    fn the_request_carries_the_persons_speaker_count_and_leaves_auto_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.m4a");
+        let carried = build_job_request(&input(&path));
+        assert_eq!(carried.speaker_count, Some(6));
+        let mut auto = input(&path);
+        auto.speaker_count = None;
+        assert_eq!(build_job_request(&auto).speaker_count, None);
+        let wire = serde_json::to_value(build_job_request(&auto)).unwrap();
+        assert!(wire.get("speakerCount").is_none(), "auto is left off the wire");
     }
 
     #[test]

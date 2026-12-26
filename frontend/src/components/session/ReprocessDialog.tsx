@@ -75,7 +75,7 @@ export function ReprocessDialog({
           type="button"
           onClick={() => onStart(language)}
           className={cn(
-            'press min-h-11 rounded-full bg-sunset px-[22px] py-[11px] text-[0.875rem] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'press min-h-11 rounded-full bg-sunset-deep px-[22px] py-[11px] text-[0.875rem] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             onSheet && 'flex-[1.4]',
           )}
         >

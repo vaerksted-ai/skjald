@@ -912,6 +912,7 @@ async fn run_import<R: Runtime>(
                 summary_language: None,
                 vocabulary: Vec::new(),
                 markers_ms: Vec::new(),
+                speaker_count: None,
             };
             let out = crate::record_flow::cloud_process::run_job(
                 &processor,

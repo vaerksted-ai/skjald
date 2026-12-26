@@ -53,7 +53,7 @@ struct SunsetButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.onSunset)
             .frame(minHeight: height)
             .padding(.horizontal, 24)
-            .background(Theme.sunset, in: GlassShape(radius: radius))
+            .background(Theme.sunsetDeep, in: GlassShape(radius: radius))
             .overlay {
                 GlassShape(radius: radius)
                     .strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.24), location: 0), .init(color: .clear, location: 0.3)],

@@ -48,7 +48,7 @@ struct RecordDock: View {
                 .foregroundStyle(Theme.onSunset)
                 .padding(.horizontal, 34)
                 .frame(minHeight: 56)
-                .background(Theme.sunset, in: Capsule())
+                .background(Theme.sunsetDeep, in: Capsule())
                 .glowing()
             }
             .buttonStyle(PressStyle(scale: 0.96))

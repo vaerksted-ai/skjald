@@ -359,9 +359,9 @@ enum SessionLogic {
     static func emptyOutcomeText(status: String, error: String?, memoryMB: Int? = nil) -> String {
         if status == "pending" { return "Writing it up\u{2026}" }
         if status == "failed" {
-            var text = "I could not write this up\(error.map { ": \($0)" } ?? ""). The recording and the transcript are kept."
+            var text = "I could not write this up\(FailureText.after(error)). The recording and the transcript are kept."
             if let memoryMB, error?.contains("llama context") == true {
-                text += " The phone ran short of memory: Skjald is using \(memoryMB) MB, and iOS stops an app near 2,000 MB."
+                text += " Skjald is using \(memoryMB) MB, and iOS stops an app near 2,000 MB."
             }
             return text
         }

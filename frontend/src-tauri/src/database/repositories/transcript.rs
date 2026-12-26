@@ -18,6 +18,7 @@ impl TranscriptsRepository {
         platform: Option<String>,
         started_at: Option<String>,
         ended_at: Option<String>,
+        expected_speaker_count: Option<i64>,
     ) -> Result<String, SqlxError> {
         let meeting_id = format!("meeting-{}", Uuid::new_v4());
 
@@ -28,7 +29,7 @@ impl TranscriptsRepository {
 
         // 1. Create the new meeting
         let result = sqlx::query(
-            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, platform, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, expected_speaker_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&meeting_id)
         .bind(meeting_title)
@@ -38,6 +39,7 @@ impl TranscriptsRepository {
         .bind(&platform)
         .bind(&started_at)
         .bind(&ended_at)
+        .bind(expected_speaker_count)
         .execute(&mut *transaction)
         .await;
 
@@ -253,6 +255,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -305,7 +308,7 @@ mod tests {
             segment("met Bergmann", 0.0, Some(0.41), Some("Bergmann")),
             segment("all good", 1.0, None, None),
         ];
-        let meeting_id = TranscriptsRepository::save_transcript(&pool, "T", &segments, None, None, None, None)
+        let meeting_id = TranscriptsRepository::save_transcript(&pool, "T", &segments, None, None, None, None, None)
             .await
             .unwrap();
 
@@ -342,6 +345,7 @@ mod tests {
             &pool,
             "Test Meeting",
             &segments,
+            None,
             None,
             None,
             None,

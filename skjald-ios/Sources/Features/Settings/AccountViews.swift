@@ -46,7 +46,7 @@ struct AccountCard: View {
                 Text("Sign in or create account")
                     .font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.onSunset)
                     .frame(maxWidth: .infinity).frame(minHeight: 48)
-                    .background(Capsule().fill(Theme.sunset))
+                    .background(Capsule().fill(Theme.sunsetDeep))
             }
             .settingsPress()
         }

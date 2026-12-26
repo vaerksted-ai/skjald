@@ -90,10 +90,10 @@ function workerCommand(): { cmd: string; args: string[] } {
   return { cmd: process.execPath, args: ["--import", "tsx", path.join(here, "diarize-worker.ts")] };
 }
 
-function runWorker(audioPath: string, signal?: AbortSignal): Promise<DiarizeResult & { audioSeconds: number }> {
+function runWorker(audioPath: string, speakerCount: number | null, signal?: AbortSignal): Promise<DiarizeResult & { audioSeconds: number }> {
   return new Promise((resolve, reject) => {
     const { cmd, args } = workerCommand();
-    const child: ChildProcess = spawn(cmd, [...args, audioPath, modelsDir(), String(maxSeconds()), process.env.DIARIZE_EMBED_MAX_SECONDS || "600"], {
+    const child: ChildProcess = spawn(cmd, [...args, audioPath, modelsDir(), String(maxSeconds()), process.env.DIARIZE_EMBED_MAX_SECONDS || "600", String(speakerCount ?? 0)], {
       stdio: ["ignore", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
@@ -126,7 +126,7 @@ function runWorker(audioPath: string, signal?: AbortSignal): Promise<DiarizeResu
  * the audio is longer than DIARIZE_MAX_SECONDS, cancelled or failed (logged as `diarize_failed`):
  * the job then succeeds without speakers. Aborting `signal` kills the worker promptly.
  */
-export async function diarize(audioPath: string, opts: { durationSeconds: number; signal?: AbortSignal }): Promise<DiarizeResult | null> {
+export async function diarize(audioPath: string, opts: { durationSeconds: number; speakerCount?: number | null; signal?: AbortSignal }): Promise<DiarizeResult | null> {
   if (!enabled()) return null;
   if (!modelsPresent()) {
     if (!warnedMissing) {
@@ -144,7 +144,7 @@ export async function diarize(audioPath: string, opts: { durationSeconds: number
   const started = process.hrtime.bigint();
   try {
     if (opts.signal?.aborted) return null;
-    const r = await runWorker(audioPath, opts.signal);
+    const r = await runWorker(audioPath, opts.speakerCount ?? null, opts.signal);
     const seconds = Number(process.hrtime.bigint() - started) / 1e9;
     diarizeSeconds.observe(seconds);
     log("info", "diarize_done", { speakers: r.speakers.length, audioSeconds: Math.round(r.audioSeconds), seconds: Math.round(seconds * 10) / 10 });

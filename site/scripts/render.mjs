@@ -66,7 +66,7 @@ function nav(p, m, site) {
     .join('');
   return `<header class="nav">
 <a class="brand" href="${homeOf(p.lang)}"><span class="logo" aria-hidden="true"><i style="height:10.5px"></i><i style="height:17.8px"></i><i style="height:10.5px"></i></span><b>Skjald</b></a>
-<div class="nav-r"><div class="pills">${pills}</div><a class="pill-btn" href="#access">${esc(site.navCta)}</a></div>
+<div class="nav-r"><div class="pills">${pills}</div><a class="pill-btn" href="${esc(site.navHref || '#access')}">${esc(site.navCta)}</a></div>
 </header>`;
 }
 

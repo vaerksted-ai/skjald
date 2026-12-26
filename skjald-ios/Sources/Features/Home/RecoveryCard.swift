@@ -27,7 +27,7 @@ struct RecoveryCard: View {
                         Text(model.busy == .write ? "Writing it up…" : "Write it up")
                             .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
                             .frame(maxWidth: .infinity).frame(minHeight: 44)
-                            .background(Theme.sunset, in: Capsule())
+                            .background(Theme.sunsetDeep, in: Capsule())
                     }
                     .buttonStyle(PressStyle())
                     Button { confirmDiscard = true } label: {

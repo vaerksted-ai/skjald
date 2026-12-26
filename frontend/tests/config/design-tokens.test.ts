@@ -43,8 +43,8 @@ const light: Record<string, string> = {
   muted: '#5E5878',
   dim: '#6A6484',
   dimmer: '#B9B4CC',
-  pink: '#E0348A',
-  cyan: '#0B93B5',
+  pink: '#BE2873',
+  cyan: '#097390',
 };
 
 // The v4 names stay as aliases onto the v5 palette. They must not drift from it.
@@ -132,8 +132,24 @@ describe('shared', () => {
   test('the shadcn accent is cyan and destructive is pink', () => {
     expect(darkBlock).toMatch(/--accent:\s*189\.2 100% 68%;/);
     expect(darkBlock).toMatch(/--destructive:\s*331\.4 100% 65\.5%;/);
-    expect(lightBlock).toMatch(/--accent:\s*192 88\.5% 37\.6%;/);
-    expect(lightBlock).toMatch(/--destructive:\s*330 73\.5% 54\.1%;/);
+    expect(lightBlock).toMatch(/--accent:\s*192\.9 88\.2% 30%;/);
+    expect(lightBlock).toMatch(/--destructive:\s*330 65\.2% 45\.1%;/);
+  });
+
+  test('the pink fill behind white text clears 4.5:1 in both themes', () => {
+    const luminance = (channels: string) => {
+      const [r, g, b] = channels.split(' ').map(n => {
+        const c = Number(n) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (const block of [darkBlock, lightBlock]) {
+      const match = block.match(/--pink-solid:\s*(\d+ \d+ \d+);/);
+      expect(match).not.toBeNull();
+      expect(1.05 / (luminance(match![1]) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(tailwind).toContain("'pink-solid': 'rgb(var(--pink-solid) / <alpha-value>)'");
   });
 
   test('the glass recipe matches the README', () => {

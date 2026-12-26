@@ -1,6 +1,6 @@
 # Skjald Privacy Policy
 
-*Last updated: 13 December 2026. Applies to Skjald for iPhone, iPad and Mac.*
+*Last updated: 21 December 2026. Applies to Skjald for iPhone, iPad and Mac.*
 
 Skjald is a meeting recorder that works on your own device. By default, recording, transcription and the write-up of each meeting happen on the device and nothing is sent to us. Skjald Cloud is optional and in early access. If you have access to it and choose Cloud for a meeting, that meeting's audio is uploaded to be processed (see Skjald Cloud below). You do not need an account to use Skjald on your device. Skjald Cloud does need one: an email address or Sign in with Apple.
 
@@ -63,11 +63,11 @@ You can turn each of these off in system Settings. Skjald keeps working without 
 
 ## Skjald Cloud (optional, early access, off by default)
 
-Only if you have access to Skjald Cloud **and** choose Cloud for processing, for a meeting or in Settings. No Skjald Cloud plan is for sale yet. Local processing stays the default, and the app says which one a meeting used.
+Only if you have access to Skjald Cloud **and** choose Cloud for processing, for a meeting or in Settings. Local processing stays the default, and the app says which one a meeting used.
 
 - **What is sent:** that meeting's audio, the language, any saved words you have added, and the markers you set. It goes over an encrypted connection to our server in Germany. The service re-encodes the audio and sends it in short pieces to a speech-to-text service through **OpenRouter**, then sends the transcript text to a language model through OpenRouter to write the outcome. OpenRouter passes the request on to an upstream model provider it chooses. **Processing is not limited to the EU**: our server is in Germany, but OpenRouter and the providers behind it may be outside the EU, and we cannot pin a region. To label who is speaking, the service also works out a numerical voice signature for each speaker in the recording and returns it to your device, which compares it with the voice prints it keeps itself. **Your stored voice prints are never sent.**
 - **Your account:** to use Skjald Cloud you sign in with an email address (we send you a one-time code) or with Sign in with Apple. We keep that email address (or Apple's identifier for you, and the private relay address Apple may give us instead of your own), the sign-in sessions of your devices (stored hashed), the Apple purchase identifiers that tie a subscription to your account, and, on iPhone, a push-notification token for your device. The codes are sent through **Resend**; Apple provides sign-in, purchases and push notifications. We use this to give you your plan, to count the words you have used, and to keep the service from being abused. Design partners who download the Danish speech model (see Model downloads above) also use their account for that.
-- **Payment:** no Skjald Cloud plan is for sale today, and Skjald does not take card payments. If that changes, we will update this policy before any plan is sold.
+- **Payment:** Skjald Cloud plans are bought by card on our payment page. Card details are entered on our payment provider Stripe's checkout page and are not stored by us. We keep the link between your account and your subscription.
 - **How long it is kept:** the uploaded audio is deleted from the service as soon as transcription ends. The transcript, the outcome, the speaker signatures and any saved words you added are kept for at most 24 hours so the app can fetch them, then deleted, or deleted as soon as the app confirms it has them. For billing and abuse we keep a record per job for up to 13 months: when it ran, the length of the audio, the number of words, the language, the model and the cost, **but none of the content**. Your account, sign-in sessions, subscription link and word count stay until you delete the account. Skjald itself does not use your audio or transcripts to train models; what an upstream provider may do is set by its own terms.
 - **Logs:** the service sends its operating logs and metrics to **Grafana Cloud**. They carry your account ID and job IDs, but never audio, transcripts or summaries.
 - **What it does not do:** it does not use the Danish-specialised hviske speech model to process your audio, whose licence is non-commercial. That model only ever runs on your own device.

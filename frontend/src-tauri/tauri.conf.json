@@ -1,6 +1,6 @@
 {
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-    "productName": "skjald",
+    "productName": "Skjald",
     "version": "0.9.0",
     "identifier": "skjald.vaerksted.ai",
     "build": {
@@ -12,7 +12,7 @@
     "app": {
         "windows": [
             {
-                "title": "skjald",
+                "title": "Skjald",
                 "width": 1100,
                 "height": 700,
                 "resizable": true,

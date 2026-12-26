@@ -204,8 +204,9 @@ describe("migrations", () => {
       { id: "personal", words_per_period: 70000, rank: 3 },
       { id: "cloud59", words_per_period: 81000, rank: 4 },
       { id: "business", words_per_period: 170000, rank: 5 },
-      { id: "pro", words_per_period: 1000000, rank: 6 },
-      { id: "enterprise", words_per_period: 5000000, rank: 7 },
+      { id: "cloudunlimited", words_per_period: 540000, rank: 6 },
+      { id: "pro", words_per_period: 1000000, rank: 7 },
+      { id: "enterprise", words_per_period: 5000000, rank: 8 },
     ]);
   });
 });
@@ -394,7 +395,7 @@ describe("the entry tier", () => {
   });
   it("ranks between the trial and Personal Cloud, so a higher live plan wins", async () => {
     const ranks = await pool.query("SELECT id FROM tiers ORDER BY rank");
-    expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "cloud29", "personal", "cloud59", "business", "pro", "enterprise"]);
+    expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "cloud29", "personal", "cloud59", "business", "cloudunlimited", "pro", "enterprise"]);
     const a = await newAccount();
     await subscribe(a, "p.entry");
     await subscribe(a, "p.personal");
@@ -499,7 +500,7 @@ describe("PUT /v1/entitlements/apple", () => {
 });
 
 const putTopup = (a: Acct, signedTransaction: string) => fetch(`${base}/v1/topups/apple`, { method: "PUT", headers: { ...a.h, ...json }, body: JSON.stringify({ signedTransaction }) });
-const topupTx = (a: Acct, txid: string, o: Partial<TxSpec> = {}) => txStr({ orig: txid, txid, product: "3007", token: a.appAccountToken, ...o });
+const topupTx = (a: Acct, txid: string, o: Partial<TxSpec> = {}) => txStr({ orig: txid, txid, product: "3008", token: a.appAccountToken, ...o });
 
 describe("PUT /v1/topups/apple", () => {
   it("puts 10 hours on the balance of a plan account, once per purchase", async () => {
@@ -523,7 +524,7 @@ describe("PUT /v1/topups/apple", () => {
     const a = await newAccount();
     await putTopup(a, topupTx(a, "tx-top-3"));
     expect((await pool.query("SELECT count(*)::int AS n FROM subscriptions WHERE account_id = $1", [a.id])).rows[0].n).toBe(0);
-    const n = await notify({ type: "REFUND", tx: { orig: "tx-top-3", txid: "tx-top-3", product: "3007", token: a.appAccountToken } });
+    const n = await notify({ type: "REFUND", tx: { orig: "tx-top-3", txid: "tx-top-3", product: "3008", token: a.appAccountToken } });
     expect(n.status).toBe(200);
     expect((await pool.query("SELECT count(*)::int AS n FROM subscriptions WHERE original_transaction_id = 'tx-top-3'")).rows[0].n).toBe(0);
   });
@@ -536,12 +537,12 @@ describe("PUT /v1/topups/apple", () => {
     await putTopup(a, topupTx(a, "tx-top-12"));
     expect((await me(a)).usage.limitWords).toBe(before + 2 * words);
     // A notice for a purchase we never recorded leaves the balance alone.
-    await notify({ type: "REFUND", tx: { orig: "tx-top-99", txid: "tx-top-99", product: "3007", token: a.appAccountToken } });
+    await notify({ type: "REFUND", tx: { orig: "tx-top-99", txid: "tx-top-99", product: "3008", token: a.appAccountToken } });
     expect((await me(a)).usage.limitWords).toBe(before + 2 * words);
-    expect((await notify({ type: "REFUND", tx: { orig: "tx-top-11", txid: "tx-top-11", product: "3007", token: a.appAccountToken, revoked: true } })).status).toBe(200);
+    expect((await notify({ type: "REFUND", tx: { orig: "tx-top-11", txid: "tx-top-11", product: "3008", token: a.appAccountToken, revoked: true } })).status).toBe(200);
     expect((await me(a)).usage.limitWords).toBe(before + words); // only the refunded purchase went
     // The same notice again, and the app sending the refunded purchase again, change nothing.
-    await notify({ type: "REFUND", tx: { orig: "tx-top-11", txid: "tx-top-11", product: "3007", token: a.appAccountToken, revoked: true } });
+    await notify({ type: "REFUND", tx: { orig: "tx-top-11", txid: "tx-top-11", product: "3008", token: a.appAccountToken, revoked: true } });
     expect(await (await putTopup(a, topupTx(a, "tx-top-11"))).json()).toMatchObject({ credited: false });
     expect((await me(a)).usage.limitWords).toBe(before + words);
     expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [a.id])).rows[0].n).toBe(2);
@@ -555,11 +556,11 @@ describe("PUT /v1/topups/apple", () => {
     // Four of the ten hours are used before the refund.
     await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial, from_topup) VALUES (gen_random_uuid(), $1, $2, false, $2)", [a.id, (words * 4) / 10]);
     expect((await me(a)).usage.limitWords).toBe(before + words * 0.6);
-    await notify({ type: "REFUND", tx: { orig: "tx-top-21", txid: "tx-top-21", product: "3007", token: a.appAccountToken, revoked: true } });
+    await notify({ type: "REFUND", tx: { orig: "tx-top-21", txid: "tx-top-21", product: "3008", token: a.appAccountToken, revoked: true } });
     expect((await me(a)).usage.limitWords).toBe(before);
     // The next purchase is a full pack, and the same notice again changes nothing.
     await putTopup(a, topupTx(a, "tx-top-22"));
-    await notify({ type: "REFUND", tx: { orig: "tx-top-21", txid: "tx-top-21", product: "3007", token: a.appAccountToken, revoked: true } });
+    await notify({ type: "REFUND", tx: { orig: "tx-top-21", txid: "tx-top-21", product: "3008", token: a.appAccountToken, revoked: true } });
     expect((await me(a)).usage.limitWords).toBe(before + words);
   });
   it("409 for another account's purchase, whether by token or by transaction id", async () => {
@@ -568,7 +569,7 @@ describe("PUT /v1/topups/apple", () => {
     expect((await putTopup(a, topupTx(a, "tx-top-4"))).status).toBe(200);
     expect((await putTopup(b, topupTx(a, "tx-top-5"))).status).toBe(409); // a's token on b's request
     expect((await putTopup(b, topupTx(b, "tx-top-4"))).status).toBe(409); // an id a already holds
-    expect((await putTopup(b, txStr({ orig: "tx-top-6", txid: "tx-top-6", product: "3007" }))).status).toBe(409); // no token at all
+    expect((await putTopup(b, txStr({ orig: "tx-top-6", txid: "tx-top-6", product: "3008" }))).status).toBe(409); // no token at all
     expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [b.id])).rows[0].n).toBe(0);
   });
   it("422 for a refunded purchase, another product, another app or an invalid transaction; 403 for a static key; 400 for a bad body", async () => {

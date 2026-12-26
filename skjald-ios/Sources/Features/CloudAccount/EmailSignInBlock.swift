@@ -137,7 +137,7 @@ struct EmailSignInBlock: View {
                 .font(Theme.body(15, weight: .semibold))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 22).frame(height: 44)
-                .background(Capsule().fill(Theme.sunset))
+                .background(Capsule().fill(Theme.sunsetDeep))
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)

@@ -116,10 +116,18 @@ export interface WelcomeCopy {
 export function welcomeCopy(device: DeviceKind, callAudioSupported = false): WelcomeCopy {
   const word = firstRunDeviceWord(device);
   const hearsCalls = hearsSystemAudio(device, callAudioSupported);
+  // The model picker is desktop only (Settings > Developer > Models): Claude, Groq, OpenAI,
+  // OpenRouter or a custom endpoint write the outcome and receive the transcript text. The
+  // phones use the built-in model, so their upload promise needs no caveat.
+  const outsideModel = device === 'mac' || device === 'other';
   return {
     eyebrow: 'Skjald',
     title: `Meetings, remembered. On your ${word} only.`,
-    body: `Press Record ${hearsCalls ? 'in the room or on a call' : 'in the room'}. Skjald listens in any language and writes what was decided, who does what, and what was left open. Nothing is uploaded unless you turn on Skjald Cloud.`,
+    body: `Press Record ${hearsCalls ? 'in the room or on a call' : 'in the room'}. Skjald listens in any language and writes what was decided, who does what, and what was left open. ${
+      outsideModel
+        ? 'Nothing is uploaded unless you turn on Skjald Cloud or choose an outside model for the write-up.'
+        : 'Nothing is uploaded unless you turn on Skjald Cloud.'
+    }`,
     points: [
       { n: '01', text: hearsCalls ? 'Record the room or a call' : 'Record the room' },
       { n: '02', text: 'Read the outcome, ask it anything' },
@@ -128,7 +136,9 @@ export function welcomeCopy(device: DeviceKind, callAudioSupported = false): Wel
     next: 'Continue',
     permissions: {
       title: 'Allow Skjald to transcribe your meetings.',
-      body: `Skjald listens only while you record, and transcribes on this ${word}. Audio never leaves it unless you turn on Skjald Cloud.`,
+      body: `Skjald listens only while you record, and transcribes on this ${word}. Audio never leaves it unless you turn on Skjald Cloud.${
+        outsideModel ? ' An outside model for the write-up only receives the transcript text.' : ''
+      }`,
       mine: 'Transcribe my voice',
       others: device === 'mac' ? 'Transcribe other people\u2019s voices' : null,
       allowSystemAudio: 'Allow system audio',

@@ -139,7 +139,8 @@ final class SystemCoordinator: NSObject {
         }
         // A meeting reminder: Record starts the take for that meeting. A plain tap only opens the app.
         guard action == SystemReminderPlanner.actionRecord, let target = SystemReminderExtra.parse(info) else { return }
-        guard RecordingModel.shared.phase == .idle else {
+        // While the room check is showing the target is set too: Start takes it.
+        guard RecordingModel.shared.phase == .idle || RecordingModel.shared.phase == .checking else {
             if !router.path.contains(.recording) { router.push(.recording) }
             return
         }
@@ -226,7 +227,7 @@ final class SystemCoordinator: NSObject {
                 interruptedNotified = false
                 SystemNotifications.clearPausedByCall()
             }
-        case .saving, .idle, .starting:
+        case .saving, .idle, .starting, .checking:
             if activityStarted {
                 SystemLiveActivity.shared.end()
                 activityStarted = false

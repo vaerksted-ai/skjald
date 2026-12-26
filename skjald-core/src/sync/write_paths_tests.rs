@@ -1040,7 +1040,9 @@ async fn the_professional_use_migration_adds_two_null_columns_and_changes_nothin
     crate::MIGRATOR.run(&pool).await.unwrap();
     let new = snapshot(&pool).await;
     for (table, rows) in &old {
-        let suffix = if table == "meetings" { "|NULL|NULL" } else { "" };
+        // Professional use added two columns; the cloud upload start and the expected speaker count (later migrations,
+        // which run here too) added two more. Every one of them is NULL on an old row.
+        let suffix = if table == "meetings" { "|NULL|NULL|NULL|NULL" } else { "" };
         let expected: Vec<String> = rows.iter().map(|r| format!("{r}{suffix}")).collect();
         assert_eq!(new[table], expected, "{table}: every old row survives unchanged, the new columns NULL");
     }

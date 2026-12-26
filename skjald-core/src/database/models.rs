@@ -27,6 +27,10 @@ pub struct MeetingModel {
     /// Canonical name of the meeting's one tag (see `tags`), if any.
     #[sqlx(default)]
     pub tag: Option<String>,
+    /// How many people the person said were in the room, chosen at record start.
+    /// `None` lets diarization work the number out, as it always did.
+    #[sqlx(default)]
+    pub expected_speaker_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]

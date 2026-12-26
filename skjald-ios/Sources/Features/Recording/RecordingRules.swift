@@ -37,11 +37,22 @@ enum RecordingClock {
     }
 }
 
+// MARK: - The meeting a Record was tapped for
+
+enum StartTargetLifetime {
+    /// A target older than this is dropped: a Record that never started must not title a later take.
+    static let ttl: TimeInterval = 2 * 60
+    /// `armed`: the take starts from the room check, which can run for minutes, so the target is held.
+    static func isFresh(age: TimeInterval, armed: Bool) -> Bool { armed || age <= ttl }
+}
+
 // MARK: - The recording face
 
 enum RecordingFaceRules {
-    /// The status pill, top-left.
-    static func statusLabel(paused: Bool, interrupted: Bool) -> String {
+    /// The status pill, top-left. Before the take it says what the screen is: the microphone is
+    /// armed and its level runs, and nothing is recorded yet.
+    static func statusLabel(paused: Bool, interrupted: Bool, checking: Bool = false) -> String {
+        if checking { return "Room check" }
         if interrupted { return "Paused by a call" }
         return paused ? "Paused" : "Recording"
     }
@@ -703,13 +714,13 @@ enum ProcessingRules {
 
     /// Shown when the outcome could not be written.
     static func outcomeFailedNote(_ error: String?) -> String {
-        "The outcome could not be written\(error.map { ": \($0)" } ?? ""). The recording and the transcript are kept."
+        "The outcome could not be written\(FailureText.after(error)). The recording and the transcript are kept."
     }
 
     /// A take recorded while the speech model is still downloading has no transcript to write from. That is not a
     /// failure of the outcome: the recording is safe and waits for the model.
     static func waitsForSpeechModel(error: String?, modelPresent: Bool) -> Bool {
-        !modelPresent && (error?.localizedCaseInsensitiveContains("no transcript") ?? false)
+        !modelPresent && FailureText.kind(error) == .model
     }
 
     static let waitingForModelTitle = "Waiting for the speech model."
@@ -746,6 +757,44 @@ enum ProcessingRules {
     /// "Read 31 min": the button that opens what there is. Under a minute it just says so.
     static func readPartialLabel(transcribedUntil: Double?) -> String {
         wholeMinutes(transcribedUntil).map { "Read \($0) min" } ?? "Read what I have"
+    }
+}
+
+// MARK: - A failure said plainly
+
+/// The line a person reads when something failed. The core's own message is engine text ("Unable to create
+/// the llama context", "Could not reach Skjald Cloud"): it belongs in Settings > Diagnostics, where the caller
+/// that has it adds a line, and never on screen. Matched for the causes a person can do something about, like
+/// `ProcessingRules.unfinishedBody`; anything else is one plain line.
+enum FailureText {
+    enum Kind { case memory, network, model, disk, other }
+
+    /// Which cause the core's text names. Order matters: a write-up that ran out of memory also names the model.
+    static func kind(_ raw: String?) -> Kind {
+        let text = (raw ?? "").lowercased()
+        if text.isEmpty { return .other }
+        if text.range(of: #"memory|llama context|\boom\b|alloc|jetsam"#, options: .regularExpression) != nil { return .memory }
+        if text.range(of: #"could not reach|network|offline|timeout|timed out|connection|connect|internet|socket|url"#, options: .regularExpression) != nil { return .network }
+        if text.range(of: #"no space|disk|storage|enospc"#, options: .regularExpression) != nil { return .disk }
+        if text.range(of: #"model|whisper|parakeet|hviske|no transcript"#, options: .regularExpression) != nil { return .model }
+        return .other
+    }
+
+    /// A clause a sentence can carry after a colon: "I could not write this up: the phone ran out of memory."
+    static func clause(_ raw: String?) -> String {
+        switch kind(raw) {
+        case .memory: return "the phone ran out of memory"
+        case .network: return "the connection failed"
+        case .model: return "the speech model is not ready"
+        case .disk: return "the phone has no space left"
+        case .other: return "something went wrong"
+        }
+    }
+
+    /// ": the phone ran out of memory", or "" when there is no message to add anything the sentence does not already say.
+    static func after(_ raw: String?) -> String {
+        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+        return ": \(clause(raw))"
     }
 }
 
@@ -810,5 +859,79 @@ enum AudioSessionActivation {
         case .retry, .other:
             return nil
         }
+    }
+}
+
+// MARK: - The microphone (room capture)
+
+/// The iPhone records a room, not a call: the audio session runs in measurement mode and the input is
+/// the room's microphone, meaning built in, USB or Bluetooth, and never the receiver. These are the
+/// parts of that choice that can be checked without a device. The port types are `AVAudioSession.Port`
+/// raw values, mapped here so this file still compiles on its own (scripts/test-recording-rules.sh).
+enum CaptureInputRules {
+    /// What an input is, in one word: the menu's second line.
+    enum Kind: String, Equatable {
+        case builtIn
+        case usb
+        case bluetooth
+        case wired
+        case other
+
+        var label: String {
+            switch self {
+            case .builtIn: return "Built-in"
+            case .usb: return "USB"
+            case .bluetooth: return "Bluetooth"
+            case .wired: return "Wired"
+            case .other: return "Input"
+            }
+        }
+    }
+
+    /// The session a room take runs in, as `AVAudioSession`'s own raw values, so the screen's code
+    /// reads it from here instead of hard-coding a second copy. `playAndRecord` keeps a call or a
+    /// notification from fighting the session and lets Bluetooth be the input; `measurement` keeps
+    /// the call voice processing out of the room; the speaker stays the output, not the earpiece.
+    struct Session: Equatable {
+        let category: String
+        let mode: String
+    }
+
+    static let room = Session(category: "playAndRecord", mode: "measurement")
+
+    static func kind(portType: String) -> Kind {
+        switch portType {
+        case "BuiltInMic": return .builtIn
+        case "USBAudio": return .usb
+        case "BluetoothHFP", "BluetoothLE": return .bluetooth
+        case "HeadsetMic", "LineIn", "AVB": return .wired
+        default: return .other
+        }
+    }
+
+    /// A microphone that can hear a room. The receiver (the call earpiece) cannot: a take that picked
+    /// it up would sound like a phone held to the ear, so it is never preferred.
+    static func isRoomInput(portType: String) -> Bool {
+        switch kind(portType: portType) {
+        case .builtIn, .usb, .bluetooth, .wired: return true
+        case .other: return false
+        }
+    }
+
+    /// Which input a room take should prefer: the current one when it can hear a room, else the first
+    /// offered input that can. nil means the session's route already suits a room, so it is left alone.
+    static func preferredIndex(current: String?, available: [String]) -> Int? {
+        if let current, isRoomInput(portType: current) { return nil }
+        return available.firstIndex(where: { isRoomInput(portType: $0) })
+    }
+
+    /// The level meter's fill for a buffer's peak, 0 to 1: -60 dBFS at the foot and 0 dBFS at the top,
+    /// so a quiet room sits near the foot and a clipped one reaches it. A linear bar would barely move,
+    /// because speech lives in the top 40 dB.
+    static func meterFill(peak: Float) -> Double {
+        let p = Double(max(0, min(1, peak)))
+        guard p > 0 else { return 0 }
+        let db = 20 * log10(p)
+        return min(1, max(0, (db + 60) / 60))
     }
 }

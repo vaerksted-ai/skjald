@@ -23,7 +23,7 @@ with `FOR UPDATE SKIP LOCKED`. (A restart requeues every job in `transcribing`, 
 run one instance until that is changed.)
 
 Files: `cloud/Dockerfile`, `cloud/docker-compose.prod.yml`, `cloud/deploy/` (`.env.prod.example`, `backup-pg.sh`,
-`observability/`), `.github/workflows/cloud-ci.yml` and `cloud-deploy.yml`.
+`restore-test.sh`, `observability/`), `.github/workflows/cloud-ci.yml` and `cloud-deploy.yml`.
 
 ## Speaker diarization (sizing)
 
@@ -164,13 +164,13 @@ A missing required one fails the deploy with a message naming it.
 | `DIARIZE_MAX_SECONDS` | no | no | `7200` | Longest recording that is speaker-separated; a longer one is transcribed without speaker labels (the Mac then finds them). The diarizer works in `DIARIZE_WINDOW_SECONDS` (1200) windows, so memory does not grow with this; time does (see "Resource budget"). The code's own default, used outside this compose file, is 14400. |
 | `HVISKE_ALLOWED_EMAILS` | no | for the Danish model | empty | Comma-separated emails that may download the Danish model (case does not matter). Empty: nobody can. There is no wildcard: only named design partners, and opening it wider is a reviewed code change, not an env edit. |
 | `HVISKE_MODEL_HOST_DIR` | no | no | `/opt/skjald/hviske` | Host folder with the model's files and `manifest.json`, mounted read-only at `/models/hviske`. |
-| `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id (`entry`, `personal`, `business`, `pro`). Set it to `{"3002":"personal","3003":"business","3004":"entry"}`: product 3002 is Standard (49 kr), 3003 is Business (119 kr), 3004 is Minimum (19 kr; **3004 is an assumed id** until App Store Connect confirms it). A product not listed is refused. |
+| `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id from the `tiers` table (`entry`, `personal`, `business`, `cloud29`, `cloud59`, `cloudunlimited`; `pro` and `enterprise` exist but are not sold through the App Store). Set it to `{"3002":"personal","3003":"business","3004":"entry","3005":"cloud29","3006":"cloud59","3007":"cloudunlimited"}`: 3002 is Personal Cloud (49 kr), 3003 is Business (119 kr), 3004 is Skjald Entry (19 kr; **3004 is an assumed id** until App Store Connect confirms it), 3005 is Cloud 29, 3006 is Cloud 59 and 3007 is Cloud Unlimited (149 kr). The older Personal Cloud, Business and Skjald Entry products stay mapped so existing subscriptions still resolve. A product not listed is refused. |
 | `STRIPE_SECRET_KEY` | no | for card payments | unset | Stripe key (restricted: Customers write, Checkout Sessions write, Billing Portal write, Prices read). Unset: `POST /v1/billing/checkout` and `/portal` answer 503. Removing a customer on account deletion needs Customers write. |
 | `STRIPE_WEBHOOK_SECRET` | no | for card payments | unset | `whsec_...` of the Stripe webhook endpoint `https://<service>/v1/webhooks/stripe`, subscribed to `customer.subscription.created`, `.updated` and `.deleted`. Unset: the webhook answers 503. |
-| `STRIPE_PRICE_TIERS` | no | no | personal, business, Cloud 29 and Cloud 59 | JSON `{"<price lookup key>":"<tier id>"}`. The card plans on sale are `skjald_cloud_29_monthly` (29 kr, 36,000 words a month) and `skjald_cloud_59_monthly` (59 kr, 81,000 words), VAT included, read from Stripe by lookup key. `skjald_cloud_personal_monthly` and `skjald_cloud_business_monthly` stay in the map so an old subscription still resolves; a key with no active price is left out of `/v1/billing/prices`. A price not listed is ignored, because the Stripe account also sells Maskin. The sign-in and buy page on skjald.app calls the service from the browser, so `CORS_ALLOWED_ORIGINS` must include `https://skjald.app`. |
+| `STRIPE_PRICE_TIERS` | no | no | personal, business, Cloud 29, Cloud 59 and Cloud Unlimited | JSON `{"<price lookup key>":"<tier id>"}`. The card plans on sale are `skjald_cloud_29_monthly` (29 kr, 36,000 words a month), `skjald_cloud_59_monthly` (59 kr, 81,000 words) and `skjald_cloud_149_monthly` (Cloud Unlimited, 149 kr, 540,000 words: the 60 hour fair-use line, enforced like any allowance), VAT included, read from Stripe by lookup key. `skjald_cloud_personal_monthly` and `skjald_cloud_business_monthly` stay in the map so an old subscription still resolves; a key with no active price is left out of `/v1/billing/prices`. A price not listed is ignored, because the Stripe account also sells Maskin. The sign-in and buy page on skjald.app calls the service from the browser, so `CORS_ALLOWED_ORIGINS` must include `https://skjald.app`. |
 | `STRIPE_TOPUP_LOOKUP_KEY` | no | no | `skjald_cloud_topup_hour` | The lookup key of a one-time Stripe price for one extra Cloud hour (6 kr). The buy page sells it in packs of 10 hours (60 kr): `/v1/billing/topup` takes `hours` of 10, 20, 30 or 40. Create it in Stripe (DKK, one time, tax behaviour set there) before top-ups can be sold; with no active price `/v1/billing/topup` answers 502 and `/v1/billing/prices` leaves the `topup` row out. The Stripe webhook endpoint must also send `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `charge.refunded` (a full refund takes the top-up hours off the balance; a partial refund is only logged). |
 | `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL` | no | no | `https://skjald.app/thanks.html` | Where Checkout and the billing portal send the person back. |
-| `APPLE_TOPUP_PRODUCT_ID` | no | no | `3007` | the App Store consumable that sells one pack of 10 extra hours (60 kr). `PUT /v1/topups/apple` credits it once per purchase. `3007` is an assumed id until App Store Connect confirms it; the app's `PlanConfig.topupProductID` must match. |
+| `APPLE_TOPUP_PRODUCT_ID` | no | no | `3008` | the App Store consumable that sells one pack of 10 extra hours (60 kr). `PUT /v1/topups/apple` credits it once per purchase. `3008` is an assumed id until the consumable is created in App Store Connect; the app's `PlanConfig.topupProductID` must match. |
 | `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | the app's bundle id: the `aud` of its Apple identity token |
 | `APPLE_APP_ID` | no | for production receipts | empty | Numeric App Store id. Empty is treated as unset. |
 | `APPLE_ALLOW_SANDBOX` | no | no | `true` | Set `false` once real subscriptions are live. |
@@ -318,25 +318,48 @@ before reporting usage.
 ## Backup and restore
 
 What matters, in order: `installs`, `entitlements` (the one-subscription-one-install binding), `usage` (quota already spent) and
-`daily_cost`. **Losing these** gives every install a fresh trial and lets a subscription be rebound. **Safe to lose:** the `jobs`
-table's contents. Results expire after 24 h anyway and the app is told to delete them after pickup; losing them costs
-the people with a job in flight one re-upload. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
+`daily_cost`. **Losing these** gives every install a fresh trial and lets a subscription be rebound. **Not in the dump:** the rows that hold meeting content. The script
+passes `--exclude-table-data=jobs --exclude-table-data=sync_objects --exclude-table-data=sync_state`, so a dump never
+contains a job's `transcript`, `outcome` or `request`, the synced content in `sync_objects` (ciphertext), or the
+wrapped data keys in `sync_state`. Results expire after
+24 h anyway and the app is told to delete them after pickup; losing the job rows costs the people with a job in flight one
+re-upload, and the tables' schemas stay in the dump. `sync_plans` and `devices` stay in it too: they hold no meeting
+content. Both sync tables are empty while `SYNC_ENABLED=0`, so nothing changes in the dump until sync is turned on; the
+exclusion is what keeps the promise after that. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
+
+Setup, once, on the host:
+
+- **age and rclone**, both installed as single binaries.
+- **/etc/skjald/backup-age.pub** holds an age public key. Make the pair with **age-keygen** and keep the private key
+  off this host (a password manager, not the box): a key that lives beside the dump decrypts it for anyone who
+  reaches the host, which is exactly what an off-host copy exists to survive.
+- **/etc/skjald/rclone.conf** describes an S3-compatible remote to the EU bucket (Cloudflare R2, jurisdiction EU) and
+  the cron line names it in **RCLONE_REMOTE**. A write-only key is enough for the nightly run; the restore test reads,
+  so it runs from a machine holding a read key, or the key is widened for the few minutes the test takes.
+- A lifecycle rule on the bucket deletes objects after 14 days, as a second guard beside the script's own.
 
 ```bash
-# nightly, on the host (cron); keeps 14 days; then copy the directory off the host
-0 3 * * *  /opt/skjald/backup-pg.sh >> /var/log/skjald-backup.log 2>&1
+# nightly, on the host (cron): dump without meeting content, encrypt with age, copy off the host, keep 14 days both places
+0 3 * * *  RCLONE_REMOTE=skjald-r2:skjald-backups /opt/skjald/backup-pg.sh >> /var/log/skjald-backup.log 2>&1
 
-# restore into a scratch database first, to prove the dump is readable
-docker exec -i <skjald-db container> sh -c 'createdb -U "$POSTGRES_USER" scratch'
-docker exec -i <skjald-db container> sh -c 'pg_restore -U "$POSTGRES_USER" -d scratch --no-owner' < /var/backups/skjald/skjald-<stamp>.dump
-docker exec -i <skjald-db container> sh -c 'psql -U "$POSTGRES_USER" -d scratch -c "SELECT count(*) FROM installs"'
-docker exec -i <skjald-db container> sh -c 'dropdb -U "$POSTGRES_USER" scratch'
-
-# real restore after losing the database: stop skjald-api in Coolify, then restore over an empty database
-#   (drop and recreate $POSTGRES_DB, or `pg_restore --clean --if-exists -d "$POSTGRES_DB"`), start skjald-api.
+# prove the newest dump is readable and complete; drops its scratch database afterwards
+AGE_KEY_FILE=/path/to/backup-age.key /opt/skjald/restore-test.sh
 ```
 
-`<skjald-db container>`: `docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}'` (Coolify's names change every deploy).
+The script fails rather than writing anything it cannot encrypt or copy: no age, no key, no **RCLONE_REMOTE** or no
+running **skjald-db** each stop it before a dump is taken. The plain dump is deleted the moment the encrypted file
+exists, so the only things on disk are encrypted, and the copy that survives the host is off it.
+
+The restore test restores into a scratch database and compares **installs**, **entitlements**, **usage** and
+**daily_cost** with the live database: a table that has rows live but comes back empty stops it, and a quiet database
+passes. It stops if **jobs**, **sync_objects** or **sync_state** came back with rows (a dump from before the exclusion).
+A dump written before the sync tables existed has no such table, which the test reports and does not fail on.
+
+Real restore after losing the database: stop **skjald-api** in Coolify, decrypt the newest dump with the private key,
+then restore over an empty database (**drop and recreate** the app database, or **pg_restore --clean --if-exists**),
+and start **skjald-api**.
+
+`<skjald-db container>`: both scripts find it by the compose service label and the Coolify app name (**SKJALD_APP_NAME**, default **skjald-cloud-staging**), because the host also runs a preview stack with its own **skjald-db**; Coolify's container names change every deploy.
 Docker volume snapshots of `pgdata` are a second, coarser option; `pg_dump` is the one a major-version upgrade can use.
 
 ## Rollback

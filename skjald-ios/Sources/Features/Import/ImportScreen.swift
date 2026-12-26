@@ -307,7 +307,7 @@ struct ImportScreen: View {
                     .font(Theme.body(16, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 56)
-                    .background(Capsule().fill(Theme.sunset))
+                    .background(Capsule().fill(Theme.sunsetDeep))
                     .shadow(color: Color(hex: 0xFF4FA3, alpha: 0.3), radius: 15, x: 0, y: 12)
             }
             .buttonStyle(PressScale())
