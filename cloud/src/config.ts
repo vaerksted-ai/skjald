@@ -194,6 +194,11 @@ export function parseApiKeys(raw: string): Map<string, string> {
   return keys;
 }
 
+/** The startup check runs for every NODE_ENV except development, test and staging (after trim and lower-case), so "Production" or " production" cannot skip it. */
+export function isProductionLike(nodeEnv: string): boolean {
+  return !["development", "test", "staging"].includes(nodeEnv.trim().toLowerCase());
+}
+
 /**
  * Refuses to start a production service that would quietly break its own privacy promises. Returns the problems (empty: fine).
  * Not run in tests or development. `speechProviders` are the providers of every language route (Routes.providers()).
@@ -206,10 +211,10 @@ export function parseApiKeys(raw: string): Map<string, string> {
 export function assertProductionSafe(cfg: Config, speechProviders: string[]): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const euProblems: string[] = [];
-  if (cfg.NODE_ENV !== "production") return { errors, warnings: [] };
+  if (!isProductionLike(cfg.NODE_ENV)) return { errors, warnings: [] };
   if (speechProviders.includes("openrouter")) euProblems.push("speech to text goes to OpenRouter, which this service cannot pin to the EU or to zero retention: set TRANSCRIBE_ROUTES with a \"default\" route (and one per language) of provider azure-speech (EU resource) or openai-compatible");
   if (!cfg.OUTCOME_BEDROCK_MODEL_ID) euProblems.push("the write-up is not on the EU path: set OUTCOME_BEDROCK_MODEL_ID (eu. inference profile), BEDROCK_API_KEY and BEDROCK_REGION");
-  if (!cfg.IP_HASH_SALT || cfg.IP_HASH_SALT === "skjald-cloud" || cfg.IP_HASH_SALT.length < 16) errors.push("IP_HASH_SALT is empty, the public default or shorter than 16 characters: set a random value (openssl rand -hex 32)");
+  if (!cfg.IP_HASH_SALT || cfg.IP_HASH_SALT.trim() === "skjald-cloud" || cfg.IP_HASH_SALT.trim().length < 16) errors.push("IP_HASH_SALT is empty, the public default or shorter than 16 characters: set a random value (openssl rand -hex 32)");
   if (cfg.ALLOW_NON_EU_PROCESSING === "1") return { errors, warnings: euProblems };
   return { errors: [...errors, ...euProblems.map((e) => `${e} (or ALLOW_NON_EU_PROCESSING=1 to run knowingly without EU pinning)`)], warnings: [] };
 }

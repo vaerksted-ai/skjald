@@ -38,10 +38,20 @@ describe("assertProductionSafe", () => {
     expect(() => loadConfig({ ...good, OUTCOME_BEDROCK_MODEL_ID: "global.anthropic.claude-sonnet-5-5" })).toThrow();
   });
   it("refuses the default, empty or short IP_HASH_SALT", () => {
-    for (const salt of [undefined, "", "skjald-cloud", "short"]) {
+    for (const salt of [undefined, "", "skjald-cloud", "short", " ".repeat(20), "  skjald-cloud  "]) {
       const env: Record<string, string> = { ...good };
       if (salt === undefined) delete env.IP_HASH_SALT; else env.IP_HASH_SALT = salt;
       expect(check(env).errors.join()).toMatch(/IP_HASH_SALT/);
+    }
+  });
+  it("checks NODE_ENV spelled Production or with spaces, and any unknown value", () => {
+    for (const v of ["Production", " production ", "PRODUCTION", "prod", ""]) {
+      expect(check({ ...good, NODE_ENV: v, OUTCOME_BEDROCK_MODEL_ID: "" }).errors.join(), JSON.stringify(v)).toMatch(/OUTCOME_BEDROCK_MODEL_ID/);
+    }
+  });
+  it("stays silent for development, test and staging in any case", () => {
+    for (const v of ["development", "test", "Staging", " STAGING "]) {
+      expect(check({ ...base, NODE_ENV: v }).errors, v).toEqual([]);
     }
   });
   it("ALLOW_NON_EU_PROCESSING=1 downgrades the EU checks to warnings but never the salt", () => {

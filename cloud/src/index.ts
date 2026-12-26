@@ -15,7 +15,15 @@ import { startSyncMaintenance } from "./sync/maintenance.js";
 
 const cfg = loadConfig();
 {
-  const safety = assertProductionSafe(cfg, new Routes(cfg).providers());
+  let providers: string[];
+  try {
+    providers = new Routes(cfg).providers();
+  } catch (e) {
+    // A bad TRANSCRIBE_ROUTES or a route key missing from the container: say so like the other check failures, not as a raw stack.
+    log("error", "unsafe_production_config", { problem: `TRANSCRIBE_ROUTES: ${e instanceof Error ? e.message : String(e)}` });
+    process.exit(1);
+  }
+  const safety = assertProductionSafe(cfg, providers);
   for (const w of safety.warnings) log("warn", "non_eu_processing", { note: w });
   if (safety.errors.length) {
     for (const e of safety.errors) log("error", "unsafe_production_config", { problem: e });
