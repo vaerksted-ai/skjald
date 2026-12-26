@@ -164,7 +164,9 @@ const STRIPE_AMOUNTS: Record<string, number> = {
   skjald_cloud_personal_monthly: 4900,
   skjald_cloud_business_monthly: 14900,
   skjald_cloud_29_monthly: 2900,
+  skjald_cloud_39_monthly: 3900,
   skjald_cloud_59_monthly: 5900,
+  skjald_cloud_79_monthly: 7900,
   skjald_cloud_149_monthly: 14900,
   skjald_cloud_topup_hour: 600,
 };
@@ -213,7 +215,9 @@ describe("the routes", () => {
       { tier: "personal", amount: 4900, currency: "dkk", interval: "month" },
       { tier: "business", amount: 14900, currency: "dkk", interval: "month" },
       { tier: "cloud29", amount: 2900, currency: "dkk", interval: "month" },
+      { tier: "cloud39", amount: 3900, currency: "dkk", interval: "month" },
       { tier: "cloud59", amount: 5900, currency: "dkk", interval: "month" },
+      { tier: "cloud79", amount: 7900, currency: "dkk", interval: "month" },
       { tier: "cloudunlimited", amount: 14900, currency: "dkk", interval: "month" },
     ]);
     const n = calls.length;
@@ -226,16 +230,16 @@ describe("the routes", () => {
     noPrice.add("skjald_cloud_business_monthly");
     const some = await app().request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
     expect(some.status).toBe(200);
-    expect((await some.json()).prices.map((p: { tier: string }) => p.tier)).toEqual(["cloud29", "cloud59", "cloudunlimited"]);
+    expect((await some.json()).prices.map((p: { tier: string }) => p.tier)).toEqual(["cloud29", "cloud39", "cloud59", "cloud79", "cloudunlimited"]);
     for (const k of Object.keys(STRIPE_AMOUNTS)) noPrice.add(k);
     const none = await app().request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
     expect(none.status).toBe(502);
     noPrice.clear();
   });
 
-  it("sells Cloud 29, Cloud 59 and Cloud Unlimited by card: checkout takes the tier, and the paid subscription gives 36,000, 81,000 and 540,000 words (60 hours)", async () => {
+  it("sells Cloud 29, 39, 59, 79 and Cloud Unlimited by card: checkout takes the tier, and the paid subscription gives 36,000, 54,000, 81,000, 126,000 and 540,000 words (60 hours)", async () => {
     const { standing } = await import("../src/tiers.js");
-    for (const [tier, key, words] of [["cloud29", "skjald_cloud_29_monthly", 36000], ["cloud59", "skjald_cloud_59_monthly", 81000], ["cloudunlimited", "skjald_cloud_149_monthly", 540000]] as const) {
+    for (const [tier, key, words] of [["cloud29", "skjald_cloud_29_monthly", 36000], ["cloud39", "skjald_cloud_39_monthly", 54000], ["cloud59", "skjald_cloud_59_monthly", 81000], ["cloud79", "skjald_cloud_79_monthly", 126000], ["cloudunlimited", "skjald_cloud_149_monthly", 540000]] as const) {
       calls.length = 0;
       const { id, token } = await signedIn(`${tier}@example.com`);
       const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier }) });
