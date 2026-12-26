@@ -72,8 +72,9 @@ export async function reserveJob(
 }
 
 /** The upload arrived whole: the reserved job becomes a queued one the worker may claim. */
-export async function startReservedJob(pool: Pool, jobId: string, request: unknown, audioPath: string): Promise<void> {
-  await pool.query("UPDATE jobs SET status = 'queued', request = $2, audio_path = $3, updated_at = now() WHERE id = $1 AND status = 'receiving'", [jobId, JSON.stringify(request), audioPath]);
+export async function startReservedJob(pool: Pool, jobId: string, request: unknown, audioPath: string): Promise<boolean> {
+  const r = await pool.query("UPDATE jobs SET status = 'queued', request = $2, audio_path = $3, updated_at = now() WHERE id = $1 AND status = 'receiving'", [jobId, JSON.stringify(request), audioPath]);
+  return (r.rowCount ?? 0) > 0; // false: the reservation is gone (swept as dead), so there is no job to run
 }
 
 /** The upload failed or was refused: the reservation goes back and no job ever existed. */

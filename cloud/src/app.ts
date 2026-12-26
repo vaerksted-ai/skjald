@@ -207,9 +207,11 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
       const { metadata } = await receive(c.env.incoming, audio, cfg.MAX_UPLOAD_BYTES);
       const parsed = JobRequest.safeParse(metadata);
       if (!parsed.success) throw Object.assign(new Error(parsed.error.issues[0]?.message ?? "Bad metadata"), { status: 400 });
-      if (reserved) await startReservedJob(pool, id, parsed.data, audio);
-      else await pool.query("INSERT INTO jobs (id, app_id, install_id, account_id, est_seconds, reserved_words, request, audio_path, locked_by) VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8)", [id, c.get("appId"), installId, null, est, JSON.stringify(parsed.data), audio, instanceIdOf(cfg)]);
+      // The rate event first: once the job is queued nothing may throw, because the catch below can no longer take a queued job back.
       if (installId) await recordRate(pool, `jobs:${installId}`, now());
+      if (reserved) {
+        if (!(await startReservedJob(pool, id, parsed.data, audio))) throw Object.assign(new Error("The upload took too long; send it again"), { status: 500 });
+      } else await pool.query("INSERT INTO jobs (id, app_id, install_id, account_id, est_seconds, reserved_words, request, audio_path, locked_by) VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8)", [id, c.get("appId"), installId, null, est, JSON.stringify(parsed.data), audio, instanceIdOf(cfg)]);
       return c.json({ jobId: id }, 202);
     } catch (e) {
       await rm(dir, { recursive: true, force: true });
