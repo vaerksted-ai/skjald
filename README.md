@@ -70,7 +70,7 @@ While there are many meeting transcription tools available, this solution stands
 
 ## Plans
 
-- **iPhone and iPad, Free:** On the device, with no meeting limit and no account.
+- **iPhone and iPad, Free:** On the device, with no meeting limit and no account. Speed and quality depend on your iPhone. Best on 6 GB of memory or more. Cloud is there when your phone is slow.
 - **Cloud 29:** 29 kr a month incl. VAT, 4 hours of Cloud processing a month.
 - **Cloud 59:** 59 kr a month incl. VAT, 9 hours of Cloud processing a month.
 
