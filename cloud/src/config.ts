@@ -39,7 +39,7 @@ const Env = z.object({
   RESULT_TTL_HOURS: z.coerce.number().default(24),
 
   // --- contract v2: accounts, entitlement, quota (see docs/contract-v2.md) ---
-  // Usage is counted in WORDS (contract v3). TRIAL_WORDS unset: the `trial` row of the tiers table (10,000). Internal testers: TRIAL_WORDS=1000000.
+  // Usage is counted in WORDS (contract v3). TRIAL_WORDS unset: the `trial` row of the tiers table (27,000 words, 3 hours), for accounts signed in with Apple only. Internal testers: TRIAL_WORDS=1000000.
   TRIAL_WORDS: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().nonnegative().optional()),
   // Reservation at submit: audio minutes x this = estimated words.
   WORDS_PER_AUDIO_MINUTE: z.coerce.number().positive().default(150),
@@ -63,7 +63,7 @@ const Env = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   // JSON {"<price lookup key>":"<tier id>"}: which tier a Stripe price buys. A price not listed is not ours (the Stripe
   // account also sells other products and sends us their events): it is ignored.
-  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_59_monthly":"cloud59","skjald_cloud_149_monthly":"cloudunlimited"}')),
+  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_39_monthly":"cloud39","skjald_cloud_59_monthly":"cloud59","skjald_cloud_79_monthly":"cloud79","skjald_cloud_149_monthly":"cloudunlimited"}')),
   // The lookup key of the one-time Stripe price of ONE extra Cloud hour (a top-up). The price itself, tax behaviour included, lives in Stripe.
   STRIPE_TOPUP_LOOKUP_KEY: z.string().default("skjald_cloud_topup_hour"),
   // Where Stripe sends the person after paying, or backing out. The app notices by asking /v1/me.

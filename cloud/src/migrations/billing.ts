@@ -223,4 +223,30 @@ INSERT INTO tiers (id, name, words_per_period, rank) VALUES ('cloudunlimited', '
 UPDATE tiers SET rank = 7 WHERE id = 'pro';
 UPDATE tiers SET rank = 8 WHERE id = 'enterprise';`,
   },
+  {
+    version: 211,
+    name: "cloud_39_and_79_tiers_and_3h_trial",
+    // The ladder of 26 Dec 2026 (Sebastian): Cloud 39 (6 hours) and Cloud 79 (14 hours) a month, and a 3 hour trial. Hours turn into words at the server's
+    // own 9,000 words an hour (WORDS_PER_AUDIO_MINUTE 150): 6 hours is 54,000 words, 14 hours is 126,000 and 3 hours is 27,000. Cloud 29 and Cloud 59 stay,
+    // because a subscription row that points at them must still resolve (nothing was submitted to Apple on them, but a card plan may exist). They are
+    // not sold on the new ladder. rank decides which plan wins when an account holds two, so the new rows sit by allowance. rank is UNIQUE and
+    // checked row by row, so the rows that move go through an offset first.
+    sql: `
+UPDATE tiers SET rank = rank + 100 WHERE rank >= 3;
+INSERT INTO tiers (id, name, words_per_period, rank) VALUES
+  ('cloud39', 'Cloud 39', 54000, 3),
+  ('cloud79', 'Cloud 79', 126000, 6);
+UPDATE tiers SET rank = 4 WHERE id = 'personal';
+UPDATE tiers SET rank = 5 WHERE id = 'cloud59';
+UPDATE tiers SET rank = 7 WHERE id = 'business';
+UPDATE tiers SET rank = 8 WHERE id = 'cloudunlimited';
+UPDATE tiers SET rank = 9 WHERE id = 'pro';
+UPDATE tiers SET rank = 10 WHERE id = 'enterprise';
+UPDATE tiers SET words_per_period = 27000 WHERE id = 'trial';
+-- The trial is once per Apple account, also after the account is deleted: the words used are kept here under a hash of the Apple id (no other data).
+CREATE TABLE trial_spent (
+  apple_sub_hash text PRIMARY KEY,
+  words          bigint NOT NULL CHECK (words >= 0)
+);`,
+  },
 ];
