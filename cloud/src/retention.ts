@@ -96,6 +96,16 @@ export async function purgeExpired(pool: Pool, cfg: Config): Promise<number> {
   return rows.length;
 }
 
+/**
+ * A `receiving` row older than an hour is an upload that died with its server (the reservation already stopped counting after an hour,
+ * see tiers.HOLDING). The row and its upload directory are removed. Returns how many.
+ */
+export async function purgeDeadUploads(pool: Pool, cfg: Config): Promise<number> {
+  const { rows } = await pool.query<{ id: string }>("DELETE FROM jobs WHERE status = 'receiving' AND created_at < now() - interval '1 hour' RETURNING id");
+  for (const r of rows) await rmDir(cfg, r.id);
+  return rows.length;
+}
+
 /** Ledger rows are kept LEDGER_RETENTION_MONTHS, then deleted. Only finished jobs: a stuck running job is the orphan sweep's business. */
 export async function purgeLedger(pool: Pool, cfg: Config): Promise<number> {
   const { rows } = await pool.query<{ id: string }>(
@@ -144,6 +154,7 @@ export async function sweepOnce(pool: Pool, cfg: Config): Promise<void> {
     ["purge_expired", purgeExpired],
     ["purge_ledger", purgeLedger],
     ["fail_orphans", failOrphans],
+    ["purge_dead_uploads", purgeDeadUploads],
   ] as const) {
     try {
       const n = await fn(pool, cfg);
