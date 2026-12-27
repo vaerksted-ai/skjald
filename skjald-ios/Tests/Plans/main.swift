@@ -215,7 +215,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for rel in ["/../cloud/.env.example", "/../cloud/deploy/.env.prod.example"] {
         if let text = try? String(contentsOfFile: dir + rel) {
             // The older three stay mapped so existing rows resolve; the two new ones are the plans the app sells.
-            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud29\"") && text.contains("\"3006\":\"cloud59\"") && text.contains("\"3007\":\"cloudunlimited\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud39, 3006 to cloud79 and 3007 to cloudunlimited, and keeps the older ones")
+            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud39\"") && text.contains("\"3006\":\"cloud79\"") && text.contains("\"3007\":\"cloudunlimited\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud39, 3006 to cloud79 and 3007 to cloudunlimited, and keeps the older ones")
         }
     }
 }
@@ -306,7 +306,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for file in try! FileManager.default.contentsOfDirectory(atPath: plansDir) where file.hasSuffix(".swift") && file != "PlanConfig.swift" {
         let code = try! String(contentsOfFile: plansDir + "/" + file)
         let live = code.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
-        for needle in ["cloud29Hours = ", "cloud59Hours = ", "cloudUnlimitedFairUseHours = ", "subscriptionsURL = \"https"] {
+        for needle in ["cloud39Hours = ", "cloud79Hours = ", "cloudUnlimitedFairUseHours = ", "subscriptionsURL = \"https"] {
             check(!live.contains(needle), "\(file) must not define \(needle): the numbers live in PlanConfig")
         }
     }

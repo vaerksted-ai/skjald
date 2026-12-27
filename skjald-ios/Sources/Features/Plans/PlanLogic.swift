@@ -14,7 +14,7 @@ enum SkjaldTier: String, CaseIterable, Equatable {
 
     /// The App Store product id, as in App Store Connect (Skjald > Subscriptions). It must match
     /// `Skjald.storekit` for local testing, and the cloud service maps it to a usage tier in `APPLE_PRODUCT_TIERS`
-    /// (`{"3005":"cloud29","3006":"cloud59","3007":"cloudunlimited"}`). 3007 is Cloud Unlimited (149 kr) as created
+    /// (`{"3005":"cloud39","3006":"cloud79","3007":"cloudunlimited"}`). 3007 is Cloud Unlimited (149 kr) as created
     /// in App Store Connect (not yet submitted).
     var productID: String {
         switch self {

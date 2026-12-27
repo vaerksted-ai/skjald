@@ -32,7 +32,7 @@ the subscription steps and 3008 for the top-up step.
 - **The service**, reachable over HTTPS from the phone and from Apple (a tunnel is fine for sandbox). `cloud/` env:
   `APPLE_ROOT_CERTS_DIR` (a folder with Apple's roots as `.cer`: Apple Root CA - G3 is the one that matters, from
   https://www.apple.com/certificateauthority/), `APPLE_BUNDLE_ID=skjald.vaerksted.ai`, `APPLE_ALLOW_SANDBOX=true`,
-  `APPLE_PRODUCT_TIERS={"3005":"cloud29","3006":"cloud59","3007":"cloudunlimited"}` (keep the retired 3002/3003/3004 mapped as in
+  `APPLE_PRODUCT_TIERS={"3005":"cloud39","3006":"cloud79","3007":"cloudunlimited"}` (keep the retired 3002/3003/3004 mapped as in
   `cloud/deploy/.env.prod.example`; read by `productTierId` in `cloud/src/tiers.ts`) and `APPLE_TOPUP_PRODUCT_ID=3008`,
   `APPLE_APP_ID=<the numeric Apple id of the app>` (needed for
   Production transactions, i.e. after release), `TRIAL_WORDS=0`. Check `GET /ready` and that the log has **no**
