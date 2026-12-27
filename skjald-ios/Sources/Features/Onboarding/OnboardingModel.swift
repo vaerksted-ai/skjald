@@ -26,6 +26,8 @@ final class OnboardingModel: ObservableObject {
     @Published private(set) var choice: FirstRun.Choice?
     @Published private(set) var microphone: FirstRun.MicrophoneStatus = .notDetermined
     @Published private(set) var busy = false
+    /// True while Continue on the choose screen is saving the choice; the button is disabled so a second tap cannot run it twice.
+    @Published private(set) var choosing = false
     @Published var toast: OnboardingToast?
     /// The speech model plus the Writer, in MB, for "Downloads about {size}" (0 until the core answered).
     @Published private(set) var downloadMb: Double = 0
@@ -137,6 +139,9 @@ final class OnboardingModel: ObservableObject {
     }
 
     static var deviceRamMib: UInt64 { ProcessInfo.processInfo.physicalMemory / 1_048_576 }
+
+    /// This device's class A to E from its reported memory (the core's `device_class_info`).
+    static var deviceClass: FirstRun.DeviceClass? { FirstRun.DeviceClass(letter: deviceClassInfo(ramMib: deviceRamMib).classLetter) }
 
     /// The language the phone is set to ("da-DK", "en-US"): the phone's language only decides that meetings start as Danish (the
     /// speech model follows the phone's memory, not its language).
@@ -336,16 +341,24 @@ final class OnboardingModel: ObservableObject {
     /// screen again with nothing selected). On this phone starts the background download; Cloud only
     /// downloads nothing and the plan sheet opens later, at the first Done.
     func confirmChoice() {
-        guard let picked = selection, FirstRun.canContinue(picked), let core else { return }
+        guard !choosing, let picked = selection, FirstRun.canContinue(picked), let core else { return }
+        choosing = true
+        Task {
+            await self.applyChoice(picked, core: core)
+            self.choosing = false
+        }
+    }
+
+    /// Saves the choice; "Cloud only" also stores the write-ups mode "cloud_only" in the core, so the first Done opens the
+    /// plan sheet and a take waits on the device until there is a plan (nothing is downloaded, nothing is lost).
+    private func applyChoice(_ picked: FirstRun.Choice, core: SkjaldCore) async {
         do {
-            try core.onboardingSetFirstRunChoice(choice: picked.rawValue)
+            try await core.onboardingSetFirstRunChoice(choice: picked.rawValue)
         } catch {
             showToast("Could not save your choice", "Please try again.")
             return
         }
         choice = picked
-        // TODO(cloud): map `.cloudOnly` to the write-ups mode ("Cloud only") when the cloud workstream adds it, so a
-        // first Done opens the plan sheet and recordings wait on the device until there is a plan.
         screen = .microphone
         saveProgressNow()
         if FirstRun.downloadsModels(picked) { startDownloads() }
