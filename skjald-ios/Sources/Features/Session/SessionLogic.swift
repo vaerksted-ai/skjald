@@ -130,6 +130,16 @@ enum SessionLogic {
         case gap(key: String, label: String)
     }
 
+    /// "3 words corrected in this meeting", shown under the transcript so the person sees their corrections
+    /// add up. Nothing (nil) when no word was corrected.
+    static func correctedWordsLine(_ count: UInt32) -> String? {
+        switch count {
+        case 0: return nil
+        case 1: return "1 word corrected in this meeting."
+        default: return "\(count) words corrected in this meeting."
+        }
+    }
+
     /// Every line, with the gaps ("Gap · 1 min 40 · call") placed where they happened. `next` is the
     /// moment of the following timed line, so the player can tell which line is being said.
     static func transcriptRows(lines: [SessionLine], gaps rawGaps: [SessionGap]) -> [TranscriptRow] {
