@@ -249,4 +249,12 @@ CREATE TABLE trial_spent (
   words          bigint NOT NULL CHECK (words >= 0)
 );`,
   },
+  {
+    version: 212,
+    name: "cloud_unlimited_30h_fair_use",
+    // Cloud Unlimited's fair-use line is 30 hours a month, not 60 (Sebastian, 17 Dec 2026; the CCO's price map of 27 Dec 2026). At 150 words a minute
+    // (WORDS_PER_AUDIO_MINUTE) 30 hours is 270,000 words. Migration 210 already ran with 540,000 on staging, so this is a new step and not an edit of 210.
+    // A plain value update: rank and every subscription row stay as they are.
+    sql: `UPDATE tiers SET words_per_period = 270000 WHERE id = 'cloudunlimited';`,
+  },
 ];

@@ -222,7 +222,7 @@ describe("migrations", () => {
       { id: "cloud59", words_per_period: 81000, rank: 5 },
       { id: "cloud79", words_per_period: 126000, rank: 6 },
       { id: "business", words_per_period: 170000, rank: 7 },
-      { id: "cloudunlimited", words_per_period: 540000, rank: 8 },
+      { id: "cloudunlimited", words_per_period: 270000, rank: 8 },
       { id: "pro", words_per_period: 1000000, rank: 9 },
       { id: "enterprise", words_per_period: 5000000, rank: 10 },
     ]);
