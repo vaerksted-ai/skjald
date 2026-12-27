@@ -11,6 +11,7 @@ import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { callAudioRowState } from '@/lib/recordingSettings';
+import { MAX_EXPECTED_SPEAKERS, readExpectedSpeakerCount, writeExpectedSpeakerCount } from '@/lib/expectedSpeakerCount';
 import { permissionService, type CallAudioPermission } from '@/services/permissionService';
 import { TimelineSession } from '@/lib/timeline';
 import { Wordmark } from '@/components/brand/Logo';
@@ -163,6 +164,12 @@ export function DeskSidebar({
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
   const mac = kind === 'mac';
   const ipad = kind === 'ipad';
+  // How many people are expected in the take about to start. Auto unless the person says otherwise.
+  const [expectedSpeakers, setExpectedSpeakers] = useState<number | null>(() => readExpectedSpeakerCount());
+  useEffect(() => {
+    // The take was saved (or not started): fall back to auto for the next one.
+    if (!isRecording) setExpectedSpeakers(readExpectedSpeakerCount());
+  }, [isRecording]);
   const settingsOpen = pathname.startsWith('/settings');
   const searchOpen = search !== null;
 
@@ -290,6 +297,29 @@ export function DeskSidebar({
               {/* Linux has no permission prompts to point at. */}
               {!(kind === 'other' && typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent)) && (
                 <PermissionCard kind={kind} />
+              )}
+              {/* Before Record on the Mac: how many voices to expect. Auto keeps the old behaviour. */}
+              {mac && (
+                <label className="glass flex min-h-[44px] items-center justify-between gap-2 rounded-full px-4 text-[0.8125rem] text-ink-secondary">
+                  <span>People in the room</span>
+                  <select
+                    aria-label="How many people are in the room"
+                    value={expectedSpeakers ?? ''}
+                    onChange={(event) => {
+                      const count = event.target.value ? Number(event.target.value) : null;
+                      setExpectedSpeakers(count);
+                      writeExpectedSpeakerCount(count);
+                    }}
+                    className="bg-transparent text-[0.8125rem] font-semibold text-ink outline-none"
+                  >
+                    <option value="">Auto</option>
+                    {Array.from({ length: MAX_EXPECTED_SPEAKERS - 1 }, (_, i) => i + 2).map((count) => (
+                      <option key={count} value={count}>
+                        {count}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
               <div className="flex gap-2.5">
                 <button
