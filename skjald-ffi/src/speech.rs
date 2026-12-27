@@ -125,7 +125,7 @@ mod enabled {
         };
         // The saved words (Settings > Language) go into Whisper's prompt. The app enables the engine at launch and
         // at every recording, so a word added in between is there for the next take.
-        service.set_vocabulary(skjald_core::dictionary::prompt_terms(&core.pool).await);
+        service.set_vocabulary(skjald_core::dictionary::prompt_words(&core.pool).await);
         // Whisper is one slot behind the router, which holds the live transcript and the importer and sends each
         // meeting to the engine for its language. `take_over` no longer matters: the router decides.
         let _ = take_over;

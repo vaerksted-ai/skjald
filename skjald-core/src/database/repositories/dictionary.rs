@@ -3,6 +3,7 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::database::models::DictionaryEntry;
+use crate::dictionary::SavedWord;
 
 pub struct DictionaryRepository;
 
@@ -23,6 +24,9 @@ impl DictionaryRepository {
     /// Records a single detected correction (misheard -> corrected): creates a new row or
     /// bumps the frequency/last_seen/source/misheard of the existing one (matched
     /// case-insensitively via the `term` column's `COLLATE NOCASE` constraint).
+    ///
+    /// `frequency` is the number of corrections. A word added by hand starts at 1 with no `misheard`
+    /// (never corrected), so its first correction keeps the 1 instead of adding to it.
     pub async fn record_correction(
         pool: &SqlitePool,
         corrected: &str,
@@ -35,7 +39,7 @@ impl DictionaryRepository {
             "INSERT INTO dictionary (id, term, source, frequency, first_seen, last_seen, misheard)
              VALUES (?, ?, ?, 1, ?, ?, ?)
              ON CONFLICT(term) DO UPDATE SET
-                 frequency = frequency + 1,
+                 frequency = CASE WHEN misheard IS NULL THEN frequency ELSE frequency + 1 END,
                  last_seen = excluded.last_seen,
                  source = excluded.source,
                  misheard = excluded.misheard",
@@ -114,6 +118,19 @@ impl DictionaryRepository {
         .await?;
 
         Ok(rows.into_iter().map(|(term,)| term).collect())
+    }
+
+    /// Every saved word with how often it was corrected (0 for a word added by hand and never
+    /// corrected), the most corrected first and, among equals, the most recently used first.
+    pub async fn words_by_corrections(pool: &SqlitePool) -> Result<Vec<SavedWord>, sqlx::Error> {
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT term, CASE WHEN misheard IS NULL THEN 0 ELSE frequency END AS corrected
+             FROM dictionary ORDER BY corrected DESC, last_seen DESC",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows.into_iter().map(|(term, corrected)| SavedWord { term, corrected }).collect())
     }
 
     /// Returns every learned term, most frequent (then most recent) first - for the
