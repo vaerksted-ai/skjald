@@ -1,5 +1,6 @@
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
+import { createHash } from "node:crypto";
 import { periodFor } from "./quota.js";
 
 /** A pool or a single checked-out connection: standing() can run on either, so a caller holding a lock can keep every query on its own connection. */
@@ -79,6 +80,9 @@ export function productTierId(cfg: Pick<Config, "APPLE_PRODUCT_TIERS">, productI
   const v = map && typeof map === "object" ? (map as Record<string, unknown>)[productId] : undefined;
   return typeof v === "string" ? v : undefined;
 }
+
+/** Key of an Apple identity in trial_spent: a hash, so the table holds no Apple id. */
+export const appleSubHash = (sub: string): string => createHash("sha256").update(`trial|${sub}`).digest("hex");
 
 export async function loadTiers(pool: Queryable): Promise<Map<string, Tier>> {
   const { rows } = await pool.query("SELECT id, name, words_per_period, rank FROM tiers WHERE active ORDER BY rank");
@@ -198,9 +202,14 @@ export async function standing(pool: Queryable, cfg: Config, accountId: string, 
     const topupWords = Math.max(0, Number(bal.rows[0].n));
     return { mode: "plan", tier, subscription: sub, limitWords: tier.wordsPerPeriod + topupWords, usedWords: Number(u.rows[0].n), reservedWords, periodStart: win.start, periodEnd: win.end, trialWordsLeft: null, topupWords };
   }
-  const trialLimit = cfg.TRIAL_WORDS ?? tiers.get("trial")?.wordsPerPeriod ?? 0;
+  // The trial: the `trial` tier's words (27,000, 3 hours), once per Sign in with Apple account. An account with no Apple identity (email code, Google)
+  // gets none, otherwise it can be farmed with throwaway addresses. TRIAL_WORDS set is an operator override (testers, or 0 for no trial) and applies to everyone.
+  const who = await pool.query("SELECT apple_sub FROM accounts WHERE id = $1", [accountId]);
+  const appleSub: string | null = who.rows[0]?.apple_sub ?? null;
+  const trialLimit = cfg.TRIAL_WORDS ?? (appleSub ? (tiers.get("trial")?.wordsPerPeriod ?? 0) : 0);
   const u = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND on_trial", [accountId]);
-  const used = Number(u.rows[0].n);
+  const spent = appleSub ? await pool.query("SELECT words FROM trial_spent WHERE apple_sub_hash = $1", [appleSubHash(appleSub)]) : null;
+  const used = Number(u.rows[0].n) + Number(spent?.rows[0]?.words ?? 0);
   const last = subs.sort((a, b) => b.periodEnd.getTime() - a.periodEnd.getTime())[0] ?? null;
   return { mode: "trial", tier: null, subscription: last, limitWords: trialLimit, usedWords: used, reservedWords, periodStart: null, periodEnd: null, trialWordsLeft: Math.max(0, trialLimit - used) };
 }

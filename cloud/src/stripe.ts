@@ -126,9 +126,26 @@ export interface StripeCheckoutSession {
   amount_total?: number | null;
   currency?: string | null;
   metadata?: Record<string, string>;
+  consent?: { terms_of_service?: string | null } | null;
 }
 
 export const TOPUP_KIND = "cloud_topup";
+
+/** The version of the consent text below. Stored on the checkout session so a later change to the words can be told apart from this one. */
+export const CONSENT_VERSION = "withdrawal-2026-12";
+
+/**
+ * The checkbox at checkout (EU consumer rule for digital services that start at once): the buyer asks us to start now and accepts losing the
+ * right of withdrawal once the service has been fully provided. Stripe keeps the answer on the session (`consent.terms_of_service`), and
+ * the checkout cannot be paid without ticking it. Needs the terms URL set in the Stripe Dashboard too.
+ */
+export function consentFields(termsUrl: string): Record<string, string> {
+  return {
+    "consent_collection[terms_of_service]": "required",
+    "custom_text[terms_of_service_acceptance][message]": `I have read the [terms](${termsUrl}). I ask Skjald to start the service now, and I understand that I lose my right of withdrawal once the service has been fully provided.`,
+    "metadata[consent_version]": CONSENT_VERSION,
+  };
+}
 
 /** Words one top-up hour buys: the server's own rate, so an hour here is an hour of audio in the quota. */
 export const wordsPerTopupHour = (cfg: Pick<Config, "WORDS_PER_AUDIO_MINUTE">): number => Math.round(cfg.WORDS_PER_AUDIO_MINUTE * 60);
@@ -243,7 +260,12 @@ export async function applyEvent(
       return "duplicate";
     }
     if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-      const outcome = await recordTopup(client, cfg, event.data.object as unknown as StripeCheckoutSession);
+      const session = event.data.object as unknown as StripeCheckoutSession;
+      // Already paid, so it cannot be refused here; a session without the consent answer is made visible for a person to look at.
+      if (session.consent?.terms_of_service !== "accepted" && (session.mode === "subscription" || session.metadata?.kind === TOPUP_KIND)) {
+        log("warn", "checkout_without_consent", { session: session.id, mode: session.mode });
+      }
+      const outcome = await recordTopup(client, cfg, session);
       await client.query("COMMIT");
       return outcome;
     }
@@ -377,7 +399,7 @@ export class StripeClient {
    * A subscription Checkout. Danish VAT is Stripe Tax's job: the prices are VAT-inclusive, the address is collected, and a business
    * can enter its VAT number (reverse charge). `customer_update` is what lets Stripe Tax save the address on an existing customer.
    */
-  async createCheckout(opts: { customerId: string; priceId: string; accountId: string; successUrl: string; cancelUrl: string }): Promise<string> {
+  async createCheckout(opts: { customerId: string; priceId: string; accountId: string; successUrl: string; cancelUrl: string; termsUrl: string }): Promise<string> {
     const r = await this.call<{ url: string }>("POST", "/v1/checkout/sessions", {
       mode: "subscription",
       customer: opts.customerId,
@@ -385,6 +407,8 @@ export class StripeClient {
       "line_items[0][price]": opts.priceId,
       "line_items[0][quantity]": "1",
       "subscription_data[metadata][account_id]": opts.accountId,
+      "subscription_data[metadata][consent_version]": CONSENT_VERSION,
+      ...consentFields(opts.termsUrl),
       success_url: opts.successUrl,
       cancel_url: opts.cancelUrl,
       "automatic_tax[enabled]": "true",
@@ -401,7 +425,7 @@ export class StripeClient {
    * A one-time Checkout for extra Cloud hours. The price (one hour) comes from Stripe by its lookup key, so the amount and whether it
    * includes VAT are set there. The hours and the account ride in the metadata, which the webhook reads when the payment has gone through.
    */
-  async createTopupCheckout(opts: { customerId: string; priceId: string; accountId: string; hours: number; successUrl: string; cancelUrl: string }): Promise<string> {
+  async createTopupCheckout(opts: { customerId: string; priceId: string; accountId: string; hours: number; successUrl: string; cancelUrl: string; termsUrl: string }): Promise<string> {
     const r = await this.call<{ url: string }>("POST", "/v1/checkout/sessions", {
       mode: "payment",
       customer: opts.customerId,
@@ -411,6 +435,7 @@ export class StripeClient {
       "metadata[kind]": TOPUP_KIND,
       "metadata[account_id]": opts.accountId,
       "metadata[hours]": String(opts.hours),
+      ...consentFields(opts.termsUrl),
       success_url: opts.successUrl,
       cancel_url: opts.cancelUrl,
       "automatic_tax[enabled]": "true",

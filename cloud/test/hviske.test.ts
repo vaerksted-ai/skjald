@@ -70,7 +70,7 @@ const cfgOf = (extra: Record<string, string> = {}): Config => loadConfig({ ...ba
 const enabled = () => cfgOf({ HVISKE_CLOUD_ENABLED: "1", HVISKE_CLOUD_ALLOWED_ACCOUNTS: account.id, HVISKE_WEIGHTS_DIR: "/mounted/weights" });
 
 async function newAccount(email: string) {
-  const r = await pool.query<{ id: string }>("INSERT INTO accounts (email) VALUES ($1) RETURNING id", [email]);
+  const r = await pool.query<{ id: string }>("INSERT INTO accounts (email, apple_sub) VALUES ($1, gen_random_uuid()::text) RETURNING id", [email]);
   return { id: r.rows[0]!.id, email };
 }
 

@@ -13,7 +13,8 @@ import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, type Pool } from "../src/db.js";
 import { InvalidTransaction, type AppleVerifier, type VerifiedNotification, type VerifiedTransaction } from "../src/entitlements.js";
 import { OpenRouter } from "../src/openrouter.js";
-import { decide, standing } from "../src/tiers.js";
+import { deleteAccount } from "../src/accounts.js";
+import { appleSubHash, decide, standing } from "../src/tiers.js";
 import { countWords, estimateWords } from "../src/usage.js";
 import { startWorker } from "../src/worker.js";
 
@@ -90,7 +91,7 @@ beforeAll(async () => {
     DEV_LOGIN: "1",
     TRUST_PROXY: "true",
     INSTALL_JOBS_PER_HOUR: "1000",
-    APPLE_PRODUCT_TIERS: JSON.stringify({ "p.entry": "entry", "p.personal": "personal", "p.business": "business", "p.pro": "pro" }),
+    APPLE_PRODUCT_TIERS: JSON.stringify({ "p.entry": "entry", "p.personal": "personal", "p.business": "business", "p.pro": "pro", "p.cloud39": "cloud39", "p.cloud79": "cloud79" }),
     ESTIMATE_BITRATE_BPS: String(Math.round((bytes * 8) / 70)), // the upload-size estimate then comes to 70 s, like the real duration
     WORDS_PER_AUDIO_MINUTE: "60", // an estimate of 70 words for the 70 s file
   });
@@ -126,6 +127,17 @@ async function newAccount(): Promise<Acct> {
   const j = (await res.json()) as { token: string; account: { id: string; appAccountToken: string } };
   return { id: j.account.id, token: j.token, appAccountToken: j.account.appAccountToken, h: { Authorization: `Bearer ${j.token}` } };
 }
+async function subscribed(product: string): Promise<Acct> {
+  const a = await newAccount();
+  await subscribe(a, product);
+  return a;
+}
+/** An account signed in with Apple (it has an Apple identity), the only kind that gets the trial. */
+async function appleAccount(): Promise<Acct> {
+  const a = await newAccount();
+  await pool.query("UPDATE accounts SET apple_sub = $2 WHERE id = $1", [a.id, `apple-${randomUUID()}`]);
+  return a;
+}
 const staticH = { Authorization: `Bearer ${STATIC}` };
 const json = { "content-type": "application/json" };
 async function upload(h: Record<string, string>) {
@@ -142,14 +154,18 @@ async function finish(h: Record<string, string>, jobId: string) {
   }
   return j.status;
 }
-/** Submits a job and waits for it to be done. */
+/** Submits a job and waits for it to be done, and for its usage row to be written (the worker sets done first, then records usage). */
 async function runJob(a: Acct) {
   const res = await upload(a.h);
   expect(res.status).toBe(202);
   const { jobId } = (await res.json()) as { jobId: string };
   const st = await finish(a.h, jobId);
   if (st !== "done") throw new Error(`job ${st}: ${JSON.stringify((await pool.query("SELECT status, error FROM jobs WHERE id = $1", [jobId])).rows[0])}`);
-  return jobId;
+  for (let i = 0; i < 100; i++) {
+    if ((await pool.query("SELECT 1 FROM usage_words WHERE job_id = $1", [jobId])).rowCount) return jobId;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`job ${jobId} is done but its usage row never appeared`);
 }
 interface Me { account: { id: string; email: string | null; appAccountToken: string }; tier: { id: string; name: string; wordsPerPeriod: number } | null; subscription: { status: string; expiresAt: string; willRenew: boolean; source: string } | null; usage: { words: number; limitWords: number; periodStart: string | null; periodEnd: string | null }; trial: { wordsLeft: number } | null }
 const me = async (a: Acct) => (await (await fetch(`${base}/v1/me`, { headers: a.h })).json()) as Me;
@@ -198,28 +214,39 @@ describe("migrations", () => {
   it("seeds the placeholder tiers", async () => {
     const { rows } = await pool.query("SELECT id, words_per_period, rank FROM tiers ORDER BY rank");
     expect(rows).toEqual([
-      { id: "trial", words_per_period: 10000, rank: 0 },
+      { id: "trial", words_per_period: 27000, rank: 0 },
       { id: "entry", words_per_period: 18000, rank: 1 },
       { id: "cloud29", words_per_period: 36000, rank: 2 },
-      { id: "personal", words_per_period: 70000, rank: 3 },
-      { id: "cloud59", words_per_period: 81000, rank: 4 },
-      { id: "business", words_per_period: 170000, rank: 5 },
-      { id: "cloudunlimited", words_per_period: 540000, rank: 6 },
-      { id: "pro", words_per_period: 1000000, rank: 7 },
-      { id: "enterprise", words_per_period: 5000000, rank: 8 },
+      { id: "cloud39", words_per_period: 54000, rank: 3 },
+      { id: "personal", words_per_period: 70000, rank: 4 },
+      { id: "cloud59", words_per_period: 81000, rank: 5 },
+      { id: "cloud79", words_per_period: 126000, rank: 6 },
+      { id: "business", words_per_period: 170000, rank: 7 },
+      { id: "cloudunlimited", words_per_period: 540000, rank: 8 },
+      { id: "pro", words_per_period: 1000000, rank: 9 },
+      { id: "enterprise", words_per_period: 5000000, rank: 10 },
     ]);
   });
 });
 
 describe("GET /v1/me", () => {
-  it("shows a new account on the trial", async () => {
-    const a = await newAccount();
+  it("shows a new Sign in with Apple account on the 3 hour trial (27,000 words)", async () => {
+    const a = await appleAccount();
     const m = await me(a);
     expect(m.account).toMatchObject({ id: a.id, appAccountToken: a.appAccountToken });
     expect(m.tier).toBeNull();
     expect(m.subscription).toBeNull();
-    expect(m.trial).toEqual({ wordsLeft: 10000 });
-    expect(m.usage).toEqual({ words: 0, limitWords: 10000, topupWords: 0, periodStart: null, periodEnd: null });
+    expect(m.trial).toEqual({ wordsLeft: 27000 });
+    expect(m.usage).toEqual({ words: 0, limitWords: 27000, topupWords: 0, periodStart: null, periodEnd: null });
+  });
+  it("gives an email-code account no trial", async () => {
+    const a = await newAccount();
+    const m = await me(a);
+    expect(m.trial).toEqual({ wordsLeft: 0 });
+    expect(m.usage.limitWords).toBe(0);
+    const res = await upload(a.h);
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ code: "no_plan", error: expect.stringContaining("paid plan") });
   });
   it("is 403 for a static key and 401 without a token", async () => {
     expect((await fetch(`${base}/v1/me`, { headers: staticH })).status).toBe(403);
@@ -233,17 +260,33 @@ describe("GET /v1/me", () => {
 
 describe("trial", () => {
   it("is once per account: used words stay used, signing in again does not reset them", async () => {
-    const a = await newAccount();
+    const a = await appleAccount();
     await runJob(a);
-    expect(await me(a)).toMatchObject({ usage: { words: 10, limitWords: 10000 }, trial: { wordsLeft: 9990 } });
+    expect(await me(a)).toMatchObject({ usage: { words: 10, limitWords: 27000 }, trial: { wordsLeft: 26990 } });
     const again = await fetch(`${base}/v1/auth/dev`, { method: "POST", headers: json, body: JSON.stringify({ email: (await me(a)).account.email }) });
     const b = { ...a, h: { Authorization: `Bearer ${((await again.json()) as { token: string }).token}` } };
-    expect((await me(b)).trial).toEqual({ wordsLeft: 9990 });
-    // Another account has its own trial.
-    expect((await me(await newAccount())).trial).toEqual({ wordsLeft: 10000 });
+    expect((await me(b)).trial).toEqual({ wordsLeft: 26990 });
+    // Another Apple account has its own trial.
+    expect((await me(await appleAccount())).trial).toEqual({ wordsLeft: 27000 });
+  });
+  it("is once per Apple account even after the account is deleted and made again", async () => {
+    const sub = `apple-${randomUUID()}`;
+    const first = await newAccount();
+    await pool.query("UPDATE accounts SET apple_sub = $2 WHERE id = $1", [first.id, sub]);
+    await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial) VALUES (gen_random_uuid(), $1, 20000, true)", [first.id]);
+    await deleteAccount(pool, cfg, first.id);
+    const second = await newAccount();
+    await pool.query("UPDATE accounts SET apple_sub = $2 WHERE id = $1", [second.id, sub]);
+    expect((await me(second)).trial).toEqual({ wordsLeft: 7000 });
+    // Nothing is kept for an Apple account that used none of its trial.
+    const quiet = `apple-${randomUUID()}`;
+    const q = await newAccount();
+    await pool.query("UPDATE accounts SET apple_sub = $2 WHERE id = $1", [q.id, quiet]);
+    await deleteAccount(pool, cfg, q.id);
+    expect((await pool.query("SELECT 1 FROM trial_spent WHERE apple_sub_hash = $1", [appleSubHash(quiet)])).rowCount).toBe(0);
   });
   it("refuses a job that does not fit the words left (quota_exceeded), and an exhausted trial (no_plan)", async () => {
-    const a = await newAccount();
+    const a = await appleAccount();
     await withCfg({ TRIAL_WORDS: 75 }, async () => {
       await runJob(a); // estimate 70 <= 75, real 10 -> 65 left
       const res = await upload(a.h); // estimate 70 > 65
@@ -274,6 +317,19 @@ describe("trial", () => {
       expect(await finish(staticH, jobId)).toBe("done");
       expect((await pool.query("SELECT count(*)::int AS n FROM usage_words WHERE job_id = $1", [jobId])).rows[0].n).toBe(0);
     });
+  });
+});
+
+describe("the 26 Dec 2026 ladder", () => {
+  it("gives Cloud 39 six hours (54,000 words) and Cloud 79 fourteen hours (126,000 words), and the higher plan wins", async () => {
+    const a = await subscribed("p.cloud39");
+    expect((await me(a)).tier).toEqual({ id: "cloud39", name: "Cloud 39", wordsPerPeriod: 54000 });
+    expect((await standing(pool, cfg, a.id)).limitWords).toBe(54000);
+    const b = await subscribed("p.cloud79");
+    expect((await me(b)).tier).toEqual({ id: "cloud79", name: "Cloud 79", wordsPerPeriod: 126000 });
+    expect((await standing(pool, cfg, b.id)).limitWords).toBe(126000);
+    await subscribe(a, "p.cloud79");
+    expect((await me(a)).tier?.id).toBe("cloud79");
   });
 });
 
@@ -331,7 +387,7 @@ describe("a tier's limit", () => {
     expect(next.periodStart!.getTime()).toBe(st.periodEnd!.getTime());
   });
   it("the plan's words do not touch the trial's and vice versa", async () => {
-    const a = await newAccount();
+    const a = await appleAccount();
     await runJob(a); // trial: 10
     await subscribe(a, "p.personal");
     await runJob(a); // plan: 10
@@ -395,7 +451,7 @@ describe("the entry tier", () => {
   });
   it("ranks between the trial and Personal Cloud, so a higher live plan wins", async () => {
     const ranks = await pool.query("SELECT id FROM tiers ORDER BY rank");
-    expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "cloud29", "personal", "cloud59", "business", "cloudunlimited", "pro", "enterprise"]);
+    expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "cloud29", "cloud39", "personal", "cloud59", "cloud79", "business", "cloudunlimited", "pro", "enterprise"]);
     // The server no longer BINDS a second live plan (billing-p1.test.ts), but rows from before that rule can exist: the higher rank still wins.
     const second = (acc: Acct, product: string, tier: string) =>
       pool.query(
@@ -423,7 +479,7 @@ describe("the entry tier", () => {
 });
 
 describe("the paid tiers' ceilings", () => {
-  it("meters Personal Cloud at 70,000 words and Business at 170,000, and leaves the entry tier and the trial alone", async () => {
+  it("meters Personal Cloud at 70,000 words and Business at 170,000, and leaves the entry tier and the trial (27,000 words) alone", async () => {
     const a = await newAccount();
     await subscribe(a, "p.personal");
     expect((await me(a)).usage.limitWords).toBe(70000);
@@ -443,13 +499,13 @@ describe("the paid tiers' ceilings", () => {
     expect(await refusedB.json()).toMatchObject({ code: "quota_exceeded", tier: "business" });
 
     const { rows } = await pool.query("SELECT id, words_per_period FROM tiers WHERE id IN ('trial', 'entry') ORDER BY rank");
-    expect(rows).toEqual([{ id: "trial", words_per_period: 10000 }, { id: "entry", words_per_period: 18000 }]);
+    expect(rows).toEqual([{ id: "trial", words_per_period: 27000 }, { id: "entry", words_per_period: 18000 }]);
   });
 });
 
 describe("usage ledger", () => {
   it("keeps a row per job with its words, and the usage survives deleting the job", async () => {
-    const a = await newAccount();
+    const a = await appleAccount();
     const jobId = await runJob(a);
     const led = (await pool.query("SELECT * FROM usage_ledger WHERE id = $1", [jobId])).rows[0];
     expect(led).toMatchObject({ account_id: a.id, status: "done", words: 10 });

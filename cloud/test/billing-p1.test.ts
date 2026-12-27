@@ -37,6 +37,7 @@ beforeAll(async () => {
     TRIAL_WORDS: "0",
     APPLE_PRODUCT_TIERS: JSON.stringify({ "p.cloud29": "cloud29", "p.cloud59": "cloud59" }),
     STRIPE_SECRET_KEY: "sk_test_x",
+    STRIPE_BILLING_LIVE: "true",
     STRIPE_WEBHOOK_SECRET: "whsec_test",
   });
   pool = createPool(cfg.DATABASE_URL);
