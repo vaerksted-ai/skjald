@@ -109,6 +109,8 @@ export function PickSpeakerDialog({
               : voice && !canName
                 ? 'This is your own voice. Move the line to someone else if it was not you.'
                 : 'Pick a person or type a name. A voice is named in every meeting it is in.'}
+            {!askingMe && canName && scopeEvery && people.some((p) => p.kind === 'meeting') &&
+              ' Same person as another speaker? Pick them to combine.'}
           </p>
 
           <input
