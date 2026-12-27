@@ -1,24 +1,24 @@
 # Skjald release checklist
 
-Status: DRAFT. Read from vaerksted-ai/skjald main at c7422bd and open pull requests 411 to 425, 26 Dec 2026. A box is ticked only when someone has seen the result, not when a pull request was opened. "Owner" is the role that does the step. Statuses marked unknown could not be read from the repo or from here.
+Status: DRAFT. First read from vaerksted-ai/skjald main at c7422bd and open pull requests 411 to 425 on 26 Dec 2026, refreshed against main 11b8018 on 27 Dec 2026 (411, 424, 425, 429, 400, 402 and 433 are merged since). A box is ticked only when someone has seen the result, not when a pull request was opened. "Owner" is the role that does the step. Statuses marked unknown could not be read from the repo or from here.
 
 ## 0. Decide first: which build is 1.1
 
-Main carries version 1.1 (build 20261031, skjald-ios/project.yml), and its plan sheet sells Cloud 29 and Cloud 59 (PlanConfig.swift). Sebastian decided on 26 Dec to retire both for Cloud 39 and Cloud 79. Submitting the current source means a second review and a product migration right after. **Recommendation: submit 1.1 only after the iPhone ladder (PR 415 on the held PR 373) is merged**, unless the date matters more than a second review. Owner: CTO and CCO. Nothing is for sale in the App Store today, so no subscriber is affected either way (CCO page, 19 Dec).
+Main carries version 1.1 (build 20261031, skjald-ios/project.yml), and its plan sheet sells Cloud 29 and Cloud 59 (PlanConfig.swift). Sebastian decided on 26 Dec to retire both for Cloud 39 and Cloud 79. Submitting the current source means a second review and a product migration right after. **Recommendation: submit 1.1 only after the iPhone ladder (PR 432, draft, on the held PR 373; PR 415 is no longer part of the stack) is merged**, unless the date matters more than a second review. Owner: CTO and CCO. Nothing is for sale in the App Store today, so no subscriber is affected either way (CCO page, 19 Dec).
 
 ## 1. Gates before any submit
 
 - [ ] Sebastian's Mac build and test of main has run (CTO hold on main stated in PRs 413 and 414). Owner: Sebastian.
-- [ ] Open pull requests that the release depends on are merged, or deliberately left out: 425 (server ladder and trial), 420 (weak devices), 419 (billing fixes), 418 (long-meeting safeguards), 417 (erasure), 416 and 424 (Cloud refuses to start on unsafe production settings), 415 and 373 (iPhone ladder, top-up id), 411 (screen awake). Merged to main is shipped, open is not. Owner: CTO.
-- [ ] CI result exists for the release commit. GitHub Actions is out of minutes on this org (standing waiver, PR 425), so the proof is a local test run or a person's build. Owner: CTO.
+- [ ] Pull requests that the release depends on are merged, or deliberately left out. Merged to main: 425 (server ladder and trial), 424 (default salt refused), 411 (screen awake), 429 (macOS-only release). Still open: 420 (weak devices), 419 (billing fixes), 418 (long-meeting safeguards), 417 (erasure), 416 (Cloud refuses to start without EU routes), 432 and 373 (iPhone ladder, top-up id 3008), 405 (Tauri app ladder), 404 (attendee names to the Cloud write-up). Merged to main is shipped in the code, open is not. Owner: CTO.
+- [ ] CI result exists for the release commit. GitHub Actions is out of minutes on this org (standing waiver), so the proof is a local test run or a person's build. Owner: CTO.
 - [ ] A device pass has been run on at least one 4 GB and one 6 GB or larger iPhone: docs/DEVICE_TESTING.md sections 1, 5, 7 and 10, plus a 45 minute take with the screen locked. Result written into SUPPORT_MATRIX.md. Owner: a person with the phones.
 
 ## 2. Cloud server
 
-- [ ] Deploy with migration 211 (PR 425). Set APPLE_PRODUCT_TIERS to map 3005 to cloud39, 3006 to cloud79, 3007 to cloudunlimited (PR 425 deploy steps). Owner: Infra and DevOps.
-- [ ] Production starts. PR 416 makes the service refuse to start in production unless speech routes are not OpenRouter and the outcome route is a pinned EU one, or ALLOW_NON_EU_PROCESSING is set. PR 424 refuses the default IP_HASH_SALT. Decide which: configure the EU routes, or set the opt-out and keep the "not limited to the EU" wording. Owner: Infra and DevOps and CTO.
+- [ ] Deploy main with migration 211 (PR 425, merged, not deployed as far as this file knows). Set APPLE_PRODUCT_TIERS to map 3005 to cloud39, 3006 to cloud79, 3007 to cloudunlimited (cloud/.env.example). The server defaults the top-up to product 3008; the iPhone app on main still sends 3007, so the build with PR 373 and PR 432 must go out with or before this deploy. Owner: Infra and DevOps.
+- [ ] Production starts. PR 424 (merged) already refuses the default IP_HASH_SALT. PR 416 (open) would also refuse to start in production unless speech routes are not OpenRouter and the outcome route is a pinned EU one, or ALLOW_NON_EU_PROCESSING is set. Decide which: configure the EU routes, or set the opt-out and keep the "not limited to the EU" wording. Owner: Infra and DevOps and CTO.
 - [ ] TRIAL_WORDS is set to empty only when the build with the new ladder is live. Undo: set it back to 0. Owner: Infra and DevOps.
-- [ ] Stripe price map: add the keys skjald_cloud_39_monthly and skjald_cloud_79_monthly to STRIPE_PRICE_TIERS (the default has no 39 or 79 keys, PR 425). The two Stripe prices exist (CCO write log, 26 Dec). Owner: Infra and DevOps and CCO.
+- [ ] Stripe price map: the default STRIPE_PRICE_TIERS on main now has skjald_cloud_39_monthly and skjald_cloud_79_monthly (PR 425); check that the Stripe lookup keys match and that no production override hides them. The two Stripe prices exist (CCO write log, 26 Dec). Card billing stays off until STRIPE_BILLING_LIVE is true (PR 433), set after the terms URL is in the Stripe Dashboard and the card test below has passed. Owner: Infra and DevOps and CCO.
 
 ## 3. App Store 1.1 submission
 
@@ -46,7 +46,7 @@ Main carries version 1.1 (build 20261031, skjald-ios/project.yml), and its plan 
 - [ ] The build is signed with a Developer ID Application certificate and notarised. release.yml passes the Apple secrets to tauri-action, which signs and notarises when they are set. **Nothing in the workflow checks the result**, so a person checks it: download the DMG, run spctl -a -vv on the app and xcrun stapler validate on the DMG, and open it on a clean Mac. Owner: a person with a Mac.
 - [ ] The update feed secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT) are set, or installed apps never see the release (the publish job only warns). Owner: Infra and DevOps.
 - [ ] The download addresses on the site answer 200, not 403 (403 on 14 Dec, Skjald PM read). Owner: Infra and DevOps.
-- [ ] Decide whether release.yml should publish Windows and Linux installers at all (PRODUCT_SPEC.md, Findings 1). Owner: CTO.
+- [x] release.yml builds and publishes macOS only (PR 429, merged; read in release.yml on main 11b8018). PRODUCT_SPEC.md, Findings 1 is resolved.
 - [ ] CI cannot run (billing), so the DMG comes from a local build and the upload scripts the workflow comment names. Not read: the scripts. Owner: CTO.
 
 ## 7. The 24 hour retention wording
@@ -56,7 +56,7 @@ Wording the code supports (docs/CLOUD_PRIVACY.md, PlanConfig.retentionHours): th
 Wording the code does not support: EU-only processing, zero retention, end-to-end encrypted Cloud, "nothing leaves your device" in the same breath as Cloud.
 
 - [ ] The same sentence is on each surface: PRIVACY_POLICY.md, site/privacy.html, the Cloud sheet (PlanCopy.swift reads the 24 from PlanConfig), the review notes, the store listing, the site Cloud copy. Owner: Skjald PM checks, CPO is told of any change to PRIVACY_POLICY.md first.
-- [ ] CLOUD_PRIVACY.md line "Skjald Cloud has no free trial" is corrected once PR 425 deploys. Owner: Skjald PM.
+- [ ] CLOUD_PRIVACY.md now describes the trial (PR 425), and says the privacy copy needs the line about the kept Apple id hash (trial_spent) before the trial goes live. Check PRIVACY_POLICY.md and site/privacy.html before TRIAL_WORDS is emptied. Owner: Skjald PM.
 - [ ] Counsel has signed the wording. CLOUD_PRIVACY.md marks every legal conclusion pending legal sign-off. Owner: Sebastian.
 
 ## 8. Rotate the leaked development key
@@ -73,4 +73,4 @@ Wording the code does not support: EU-only processing, zero retention, end-to-en
 
 ## Sources
 
-PRODUCT_SPEC.md and SUPPORT_MATRIX.md in this folder, docs/APP_REVIEW_NOTES.md, docs/CLOUD_PRIVACY.md, docs/CLOUD_PURCHASE_TEST_PLAN.md (not re-read), docs/DEVICE_TESTING.md, .github/workflows/release.yml and build.yml, skjald-ios/project.yml, PlanConfig.swift, pull requests 411 to 425, and the Maskin pages for pricing, the CTO release review and What is Skjald today. docs/release-review/00 to 07 were not available (untracked in Sebastian's checkout), so findings only in those files are not here.
+PRODUCT_SPEC.md and SUPPORT_MATRIX.md in this folder, docs/APP_REVIEW_NOTES.md, docs/CLOUD_PRIVACY.md, docs/CLOUD_PURCHASE_TEST_PLAN.md (not re-read), docs/DEVICE_TESTING.md, .github/workflows/release.yml and build.yml, skjald-ios/project.yml, PlanConfig.swift, pull requests 411 to 425 (refreshed 27 Dec against main and the open list), and the Maskin pages for pricing, the CTO release review and What is Skjald today. docs/release-review/00 to 07 were not available (untracked in Sebastian's checkout), so findings only in those files are not here.

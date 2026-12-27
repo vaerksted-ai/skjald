@@ -1,6 +1,6 @@
 # Skjald support matrix
 
-Status: DRAFT. Read from vaerksted-ai/skjald main at c7422bd, 26 Dec 2026. **Nothing in this file has been measured on a device.** docs/DEVICE_TESTING.md says so for the app, and the pull requests that touch device behaviour (418, 420) say "nothing on a device". Every cell below is therefore either what the code selects, or UNTESTED. Do not turn a cell into a public claim until it has a measured result.
+Status: DRAFT. First read from vaerksted-ai/skjald main at c7422bd on 26 Dec 2026, facts refreshed against main 11b8018 on 27 Dec 2026 (pull requests 411, 424, 425, 429, 400, 402 and 433 are merged since). **Nothing in this file has been measured on a device.** docs/DEVICE_TESTING.md says so for the app, and the pull requests that touch device behaviour (418, 420) say "nothing on a device". Every cell below is therefore either what the code selects, or UNTESTED. Do not turn a cell into a public claim until it has a measured result.
 
 ## How the app picks models on iPhone and iPad
 
@@ -38,11 +38,12 @@ iOS 16.4 includes iPhone 8 and X, which have 2 to 3 GB of memory. No install gat
 
 ## What changes when open pull requests merge (not shipped)
 
-- PR 420: device classes A to E by reported memory, and weak phones (classes D and E) get the Cloud card on first run even while cloudPlansForSale is false. The free Cloud allowance it describes cannot be granted until PR 425 deploys.
-- PR 418: refuses speaker separation on long takes below memory limits (30 minutes under 5 GiB, 60 minutes under 7 GiB), a memory pre-flight before model load, and thermal and Low Power handling.
-- PR 411: keeps the screen awake during an on-device recording, because Metal work is refused to an app that is not in front. It does not help against a manual lock.
+PR 411 is already merged: it keeps the screen awake during an on-device recording, because Metal work is refused to an app that is not in front. It does not help against a manual lock. It is in the 1.1 source on main, not in a shipped build.
 
-Until these merge and ship in a build, the matrix above is what a user on 1.0 or the current 1.1 source gets: no Cloud card on first run, no memory pre-flight.
+- PR 420: device classes A to E by reported memory, and weak phones (classes D and E) get the Cloud card on first run even while cloudPlansForSale is false. PR 425 (the 3 hour trial) is merged, but the trial is granted only once the server is deployed and TRIAL_WORDS is emptied (it is 0 in production today).
+- PR 418: refuses speaker separation on long takes below memory limits (30 minutes under 5 GiB, 60 minutes under 7 GiB), a memory pre-flight before model load, and thermal and Low Power handling.
+
+Until 420 and 418 merge and ship in a build, the matrix above is what a user on 1.0 or the current 1.1 source gets: no Cloud card on first run, no memory pre-flight.
 
 ## What the matrix does not cover
 
