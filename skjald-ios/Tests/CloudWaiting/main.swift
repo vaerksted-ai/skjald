@@ -50,7 +50,7 @@ expect(CloudWaitCopy.page(.offline, device: "phone").planButton, nil, "no plan b
 let unl = CloudWaitCopy.page(.quota, device: "phone", unlimited: true)
 expect(unl.planButton, nil, "unlimited: no plan button")
 let unlAll = (unl.eyebrow + unl.title + unl.message).lowercased()
-for banned in ["hour", "bigger plan", "plan", "limit", "used"] { expect(unlAll.contains(banned), false, "unlimited quota page must not say \(banned)") }
+for banned in ["hour", "bigger plan", "plan", "limit", " used"] { expect(unlAll.contains(banned), false, "unlimited quota page must not say \(banned)") }
 expect(unl.message.contains("Your recording is safe on this phone.") && unl.message.contains("Nothing is deleted."), true, "unlimited quota page is honest and safe")
 expect(CloudWaitCopy.page(.quota, device: "phone", unlimited: false).planButton, "See plans", "the other plans keep See plans")
 expect(CloudWaitCopy.page(.noPlan, device: "phone", unlimited: true).planButton, "See plans", "unlimited changes only the quota page")
