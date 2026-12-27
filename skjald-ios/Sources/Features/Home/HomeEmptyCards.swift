@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// v5.1 empty states that sit at the top of Home (components/ios/home/HomeEmptyCards.tsx).
@@ -12,6 +13,7 @@ struct HomeEmptyCards: View {
             WaitingForModelCard()
             WatchOfferCard()
             CalendarOffCard()
+            CloudTrialCard()
         }
     }
 }
@@ -68,6 +70,112 @@ private struct CalendarOffCard: View {
             .padding(.top, 16)
             .fadeInOnAppear()
             .sheet(isPresented: $connecting) { ConnectCalendarSheet().environmentObject(model) }
+        }
+    }
+}
+
+/// A phone with less memory than `PlanConfig.suggestBelowRamMib` writes up on a smaller, slower model, so Home offers the 3 hour
+/// Skjald Cloud trial once (Skjald PM, 26 Dec 2026). Never a gate and never while recording. "Try Cloud free" is Sign in with
+/// Apple: the service gives an Apple account its trial. "Not now" is remembered on the device. Nothing about the device is
+/// sent and no event is logged for the card.
+private struct CloudTrialCard: View {
+    @EnvironmentObject private var store: TimelineStore
+    @EnvironmentObject private var model: HomeModel
+    @State private var hasPlan: Bool?
+    @State private var signedIn: Bool?
+    @State private var rawNonce = ""
+    @State private var working = false
+    @State private var note: String?
+    @State private var dismissed = UserDefaults.standard.bool(forKey: AppleCalendarPreferences.trialCardDismissedKey)
+
+    private var ramMib: UInt64 { ProcessInfo.processInfo.physicalMemory / 1_048_576 }
+
+    var body: some View {
+        // Nothing flashes while the account is unknown (nil).
+        Group {
+            if model.recording == nil, PlanLogic.offersTrialCard(ramMib: ramMib, hasPlan: hasPlan, signedIn: signedIn, dismissed: dismissed) {
+                card
+            } else if let note {
+                // The sign-in worked but the account has no trial words: say so once, then the card is gone.
+                Text(note).font(Theme.body(13.5)).foregroundStyle(Theme.lede).padding(.top, 16)
+            }
+        }
+        .task { await refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .skjaldCloudAccountChanged)) { _ in Task { await refresh() } }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(PlanLogic.trialCardTitle(device: deviceWordNow()))
+                .font(Theme.body(20, weight: .bold)).tracking(-0.02 * 20).foregroundStyle(Theme.foreground)
+            Text(PlanLogic.trialCardBody(device: deviceWordNow()))
+                .font(Theme.serif(16)).lineSpacing(16 * 0.3).foregroundStyle(Theme.muted)
+                .padding(.top, 6)
+            Text(PlanLogic.trialCardTerms)
+                .font(Theme.body(13.5)).foregroundStyle(Theme.lede)
+                .padding(.top, 6)
+            HStack(spacing: 10) {
+                SignInWithAppleButton(.continue) { request in
+                    let raw = AppleSignIn.makeRawNonce()
+                    rawNonce = raw
+                    request.requestedScopes = [.email]
+                    request.nonce = AppleSignIn.sha256Hex(raw)
+                } onCompletion: { result in
+                    Task { await signedWithApple(result) }
+                }
+                .signInWithAppleButtonStyle(.white)
+                .frame(height: 44)
+                .clipShape(Capsule())
+                .disabled(working)
+                .accessibilityLabel("Try Cloud free, continue with Apple")
+                CardSecondary(title: "Not now") {
+                    dismissed = true
+                    UserDefaults.standard.set(true, forKey: AppleCalendarPreferences.trialCardDismissedKey)
+                }
+            }
+            .padding(.top, 14)
+            if let note { Text(note).font(Theme.body(13.5)).foregroundStyle(Theme.pink).padding(.top, 8) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .glass(radius: 18)
+        .padding(.top, 16)
+        .fadeInOnAppear()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func refresh() async {
+        guard PlanConfig.trialCardOn, ramMib < PlanConfig.suggestBelowRamMib, !dismissed,
+              let core = try? await store.coreHandle() else { return }
+        let status = await core.cloudStatus()
+        signedIn = status.signedIn
+        hasPlan = await CloudAccess.hasPlan(core: core)
+    }
+
+    private func signedWithApple(_ result: Result<ASAuthorization, Error>) async {
+        let nonce = rawNonce
+        rawNonce = ""
+        switch AppleSignIn.credential(from: result, rawNonce: nonce) {
+        case .failure(.canceled):
+            return
+        case .failure(.message(let text)):
+            diagNote(category: "cloud", message: "Sign in with Apple failed: \(text)")
+            note = text
+        case .success(let credential):
+            working = true; note = nil
+            defer { working = false }
+            do {
+                let core = try await store.coreHandle()
+                let status = try await core.cloudSignInApple(
+                    identityToken: credential.identityToken, rawNonce: credential.rawNonce,
+                    authorizationCode: credential.authorizationCode)
+                signedIn = status.signedIn
+                if (status.trialWordsLeft ?? 0) <= 0 && status.tierName == nil { note = PlanLogic.trialUnavailableNotice }
+                NotificationCenter.default.post(name: .skjaldCloudAccountChanged, object: nil)
+            } catch {
+                diagNote(category: "cloud", message: "Sign in with Apple was refused by the service: \(error)")
+                note = "Sign in did not work. Try again in a moment."
+            }
         }
     }
 }

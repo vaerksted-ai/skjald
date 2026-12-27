@@ -40,7 +40,8 @@ export function bareApp(register: (app: OpenAPIHono<Env>, ctx: Ctx) => void, poo
   return app;
 }
 
+/** An account with an Apple identity: the trial (27,000 words, once) is for Sign in with Apple accounts only, and these tests need one. */
 export async function newAccount(pool: Pool): Promise<string> {
-  const { rows } = await pool.query("INSERT INTO accounts DEFAULT VALUES RETURNING id");
+  const { rows } = await pool.query("INSERT INTO accounts (apple_sub) VALUES (gen_random_uuid()::text) RETURNING id");
   return rows[0].id;
 }
