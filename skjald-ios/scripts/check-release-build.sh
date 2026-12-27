@@ -4,6 +4,7 @@
 #   BUILD=<yyMMddHHmm> bash skjald-ios/scripts/check-release-build.sh [expected-version]
 # BUILD is the build number you will pass to xcodebuild as CURRENT_PROJECT_VERSION (a UTC timestamp, always higher
 # than the last upload; the last one was 2612031120 on 3 Dec 2026). Expected version defaults to 1.1.
+# Run it a second time after archiving, with ARCHIVE=<path>/Skjald.xcarchive, to check what is inside the archive.
 # Exit 0 only if every static check passes. The device checks at the end are for a person; they cannot be scripted.
 set -uo pipefail
 
@@ -58,6 +59,20 @@ fi
 # 6. Watch embed is a founder decision; just show it so nobody archives with it flipped by accident.
 grep -qE 'SKJALD_EMBED_WATCH: "YES"' "$HERE/watch.yml" && ok "Watch app is embedded (SKJALD_EMBED_WATCH YES)" \
   || warn "Watch app is NOT embedded; the wrist-down decision says YES"
+
+# 7. After archiving: the app inside the archive must carry no Danish model (CC BY-NC) and the version and build must be the intended ones.
+if [ -n "${ARCHIVE:-}" ]; then
+  APP="$ARCHIVE/Products/Applications/Skjald Native.app"
+  if [ ! -d "$APP" ]; then bad "no app at $APP"; else
+    [ -d "$APP/hviske-v5-tiny" ] && bad "the archive contains hviske-v5-tiny (CC BY-NC). Rebuild without SKJALD_BUNDLE_HVISKE." || ok "archive has no hviske-v5-tiny folder"
+    if command -v plutil >/dev/null 2>&1; then
+      v=$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist" 2>/dev/null); b=$(plutil -extract CFBundleVersion raw "$APP/Info.plist" 2>/dev/null)
+      [ "$v" = "$WANT" ] && ok "archive version is $v" || bad "archive version is '$v', expected $WANT"
+      [ "$b" = "${BUILD:-}" ] && ok "archive build is $b" || bad "archive build is '$b', expected ${BUILD:-unset}"
+    fi
+    [ -d "$APP/Watch/SkjaldWatch.app" ] && ok "Watch app is inside the archive" || warn "no Watch app inside the archive"
+  fi
+fi
 
 echo
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS static check(s) failed. Do not archive."; exit 1; fi
