@@ -34,7 +34,7 @@ use super::seams::{self, Adopted};
 use super::speakers::{self, SpeakerLine};
 use super::store::{append_lines, replace_all_lines, rewrite_transcripts_json};
 use crate::database::repositories::dictionary::DictionaryRepository;
-use crate::database::repositories::recording_extras::RecordingExtrasRepository;
+use crate::database::repositories::recording_extras::{CalendarEventLink, RecordingExtrasRepository};
 use crate::database::repositories::summary::SummaryProcessesRepository;
 use crate::host::Host;
 use crate::outcome::OutcomeEnv;
@@ -404,6 +404,8 @@ pub struct JobInput<'a> {
     pub markers_ms: Vec<u64>,
     /// How many people the person said were in the room; None lets the service work it out.
     pub speaker_count: Option<u32>,
+    /// The other attendees of the calendar event the meeting is linked to; empty when it is not linked.
+    pub attendees: Vec<String>,
 }
 
 /// The job request: the language to transcribe in, the meeting's summary language (`summaryLanguage`
@@ -417,6 +419,16 @@ pub fn build_job_request(input: &JobInput<'_>) -> JobRequest {
         source: device_source(input.watch).to_string(),
         summary_language: input.summary_language.clone().filter(|l| !l.trim().is_empty()),
         speaker_count: input.speaker_count,
+        attendees: input.attendees.clone(),
+    }
+}
+
+/// The other attendees of the calendar event the meeting is linked to, for the write-up's spelling.
+/// Empty when it is not linked, or the list was erased or cannot be read.
+pub async fn calendar_attendees(pool: &SqlitePool, meeting_id: &str) -> Vec<String> {
+    match CalendarEventLink::load(pool, meeting_id).await {
+        Ok(Some(link)) => link.attendees,
+        _ => Vec::new(),
     }
 }
 
@@ -810,6 +822,7 @@ async fn run_retranscribe(
         vocabulary,
         markers_ms: Vec::new(),
         speaker_count: expected_speaker_count(pool, meeting_id).await,
+        attendees: calendar_attendees(pool, meeting_id).await,
     };
     let progress_env = env.clone();
     let progress_id = meeting_id.to_string();
@@ -882,6 +895,7 @@ async fn run(
         vocabulary,
         markers_ms,
         speaker_count: expected_speaker_count(pool, meeting_id).await,
+        attendees: calendar_attendees(pool, meeting_id).await,
     };
 
     let progress_env = env.clone();
@@ -1477,6 +1491,7 @@ mod tests {
             vocabulary: vec!["Skjald".into()],
             markers_ms: vec![1500],
             speaker_count: Some(6),
+            attendees: vec![],
         }
     }
 
@@ -1491,6 +1506,17 @@ mod tests {
         assert_eq!(build_job_request(&auto).speaker_count, None);
         let wire = serde_json::to_value(build_job_request(&auto)).unwrap();
         assert!(wire.get("speakerCount").is_none(), "auto is left off the wire");
+    }
+
+    #[test]
+    fn the_request_carries_the_attendees_and_leaves_none_off_the_wire() {
+        let p = Path::new("x.m4a");
+        let mut linked = input(p);
+        linked.attendees = vec!["Mette".into(), "Jonas".into()];
+        let wire = serde_json::to_value(build_job_request(&linked)).unwrap();
+        assert_eq!(wire["attendees"], serde_json::json!(["Mette", "Jonas"]));
+        let wire = serde_json::to_value(build_job_request(&input(p))).unwrap();
+        assert!(wire.get("attendees").is_none(), "no calendar event, nothing on the wire");
     }
 
     #[test]

@@ -6,6 +6,7 @@ Return only JSON: {"sections": [{"heading": string, "items": [{"t": number|null,
 "sections" is the summary: 2-5 topics in the order they came up. "heading" is 2-5 words, a noun phrase. Each topic has 2-4 items, each one short sentence of fact (who, what, numbers, outcome), no filler, no introduction or closing remark.
 "t" is the second in the recording the item refers to, taken from the [mm:ss] stamps. Use null when unsure.
 "owner" is who the task is for, only when the transcript says so.
+If "Attendees" are listed, they are how the people in the meeting spell their names: use that spelling when the transcript has a name that sounds like one. They are not a list of who spoke, and do not add a person who is not in the transcript.
 Do not invent decisions or tasks. Empty arrays are fine. Write in the requested language; if none, in the language of the transcript.`;
 
 export function stamp(seconds: number): string {
@@ -52,8 +53,14 @@ export function checkMoments(outcome: Outcome, lines: ResultLine[]): Outcome {
   };
 }
 
-export async function writeOutcome(or: OpenRouter, lines: ResultLine[], language?: string, model?: string, signal?: AbortSignal): Promise<{ outcome: Outcome; costUsd: number }> {
-  const user = `${language ? `Language: ${language}\n\n` : ""}Transcript:\n${transcriptText(lines)}`;
+/** The user message: language, the invite's attendee names as spelling hints (when there are any), then the transcript. */
+export function outcomePrompt(lines: ResultLine[], language?: string, attendees: string[] = []): string {
+  const names = attendees.map((n) => n.trim()).filter(Boolean);
+  return `${language ? `Language: ${language}\n\n` : ""}${names.length ? `Attendees: ${names.join(", ")}\n\n` : ""}Transcript:\n${transcriptText(lines)}`;
+}
+
+export async function writeOutcome(or: OpenRouter, lines: ResultLine[], language?: string, model?: string, signal?: AbortSignal, attendees: string[] = []): Promise<{ outcome: Outcome; costUsd: number }> {
+  const user = outcomePrompt(lines, language, attendees);
   const { text, costUsd } = await or.chat(SYSTEM, user, model, signal);
   return { outcome: checkMoments(parseOutcome(text), lines), costUsd };
 }

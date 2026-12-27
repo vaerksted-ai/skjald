@@ -268,6 +268,7 @@ async fn run_retranscription<R: Runtime>(
                     &meeting_id,
                 )
                 .await,
+                attendees: crate::record_flow::cloud_process::calendar_attendees(state.db_manager.pool(), &meeting_id).await,
             };
             let out = crate::record_flow::cloud_process::run_job(
                 &processor,

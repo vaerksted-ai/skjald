@@ -75,6 +75,11 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
 - Every request carries `X-Skjald-Client: <platform>/<appVersion>` (`ios/0.4.2`, `macos/0.4.2`). Responses carry `X-Skjald-Api: 3`.
   `MIN_CLIENT_VERSIONS` (JSON `{"ios":"0.4.2","macos":"0.4.2"}`) -> `426 {error, code:"upgrade_required", minVersion, platform}`. A missing header is accepted (old tools) unless `REQUIRE_CLIENT_HEADER=1`.
 
+## Attendee names for the write-up
+- The job metadata also accepts `attendees` (array of up to 20 strings, each up to 120 characters, optional): the other attendees of the calendar event the meeting is linked to,
+  never the person. The write-up gets them as spelling hints ("Attendees: ...") so names come out as the invite spells them. They are not a list of who spoke, they do not reach
+  speech-to-text or diarization, and they are not stored beyond the job request (deleted with the rest of the request at `expires_at`). Absent or empty changes nothing. `POST /v1/outcomes` does not take them yet.
+
 ## Diarization (in the service, same models as the app)
 - The job metadata gains `diarize` (boolean, default true). It also accepts `speakerCount` (positive integer, optional): how many people
   the person said were in the room. It is a **cap after the cross-window merge, never a target**: past it the least-spoken voices fold into the

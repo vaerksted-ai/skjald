@@ -12,6 +12,9 @@ export const JobRequest = z.object({
   // How many people the person said were in the room. A cap on the voices kept, never a target:
   // absent lets the service work it out. The app's ceiling is ten, so more than that changes nothing.
   speakerCount: z.number().int().positive().max(20).optional(),
+  // The other attendees of the calendar event the meeting is linked to (never the person). Spelling hints for the
+  // write-up only; absent or empty when the meeting has no calendar event. Additive: older clients leave it out.
+  attendees: z.array(z.string().max(120)).max(20).default([]),
   // Speaker diarization in the service (contract v3). false: skip it, every line's speaker stays null.
   diarize: z.boolean().default(true),
 });

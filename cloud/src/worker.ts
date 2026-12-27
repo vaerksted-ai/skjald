@@ -195,7 +195,7 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row, 
     if (speakers && (await hasSpeakersColumn(pool))) await pool.query("UPDATE jobs SET speakers = $2 WHERE id = $1", [row.id, JSON.stringify(speakers)]);
 
     const { outcome, costUsd } = transcript.length
-      ? await writeOutcome(or, transcript, req.summaryLanguage, route.outcomeModel, signal)
+      ? await writeOutcome(or, transcript, req.summaryLanguage, route.outcomeModel, signal, req.attendees)
       : { outcome: { summary: "", decisions: [], actions: [] }, costUsd: 0 };
     signal.throwIfAborted();
     // NOT cancel_requested closes the race with a DELETE that arrived after the last check: a cancelled job counts nothing.
