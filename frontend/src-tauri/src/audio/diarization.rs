@@ -418,6 +418,13 @@ fn drop_call_echo(me: Vec<(f32, f32, i32)>, call: &[(f32, f32, i32)]) -> Vec<(f3
         .collect()
 }
 
+/// Segments, one voice embedding per cluster, and how many voices there were before the cap.
+type Clustering = (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>, usize);
+
+fn distinct_voices(segments: &[(f32, f32, i32)]) -> usize {
+    segments.iter().map(|(_, _, voice)| *voice).collect::<std::collections::HashSet<_>>().len()
+}
+
 /// Runs sherpa-onnx offline clustering over `samples`, then computes a
 /// per-cluster voice-match embedding and merges same-run clusters that are
 /// almost certainly the same speaker (see `merge_similar_clusters`). Shared by
@@ -430,14 +437,14 @@ async fn run_offline_clustering(
     meeting_id: &str,
     num_clusters: i32,
     speaker_cap: Option<usize>,
-) -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
+) -> Result<Clustering> {
     let seg_model_path_str = seg_model_path.to_string_lossy().into_owned();
     let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
     let embed_model_path_for_matching = embed_model_path.to_string_lossy().into_owned();
     let meeting_id_owned = meeting_id.to_string();
 
     tokio::task::spawn_blocking(
-        move || -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
+        move || -> Result<Clustering> {
             let config = OfflineSpeakerDiarizationConfig {
                 segmentation: OfflineSpeakerSegmentationModelConfig {
                     pyannote: OfflineSpeakerSegmentationPyannoteModelConfig {
@@ -527,9 +534,10 @@ async fn run_offline_clustering(
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
             // Noise (a cough, a few mis-clustered syllables) is not a participant: fold slivers into the
             // nearest real speaker, as the native app does.
+            let voices_before_cap = distinct_voices(&absorb_sliver_clusters_capped(segments.clone(), cluster_embeddings.clone(), MAX_SPEAKERS).0);
             let (segments, cluster_embeddings) = absorb_sliver_clusters_capped(segments, cluster_embeddings, speaker_cap.unwrap_or(MAX_SPEAKERS));
 
-            Ok((segments, cluster_embeddings))
+            Ok((segments, cluster_embeddings, voices_before_cap))
         },
     )
     .await
@@ -631,6 +639,9 @@ async fn run_diarization_inner<R: Runtime>(
         }
     }
 
+    // Voices on the call track before the invitee cap; stays None without such a track.
+    let mut call_voices: Option<i64> = None;
+
     let (segments, cluster_order, speaker_ids, _transient_guard) = if let Some((dir, mic_path, sys_path)) = online_paths {
         info!(
             "Online-meeting diarization (platform={:?}) for meeting {}: splitting mic/system audio",
@@ -647,7 +658,7 @@ async fn run_diarization_inner<R: Runtime>(
         emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
 
         let me_segments = me_segments_from_vad(mic_samples).await?;
-        let (sys_segments, sys_cluster_embeddings) = match run_offline_clustering(
+        let (sys_segments, sys_cluster_embeddings, sys_voices) = match run_offline_clustering(
             sys_samples,
             &seg_model_path,
             &embed_model_path,
@@ -657,7 +668,7 @@ async fn run_diarization_inner<R: Runtime>(
         )
         .await
         {
-            Ok(pair) => pair,
+            Ok(clustering) => clustering,
             Err(e) => {
                 // A silent/near-silent system channel (e.g. a screen-share-only
                 // meeting) is a normal, expected "Me-only" outcome, not a failure --
@@ -666,9 +677,10 @@ async fn run_diarization_inner<R: Runtime>(
                     "System-channel diarization produced no result for meeting {} (treated as silence): {}",
                     meeting_id, e
                 );
-                (Vec::new(), HashMap::new())
+                (Vec::new(), HashMap::new(), 0)
             }
         };
+        call_voices = Some(sys_voices as i64);
 
         if me_segments.is_empty() && sys_segments.is_empty() {
             return Err(anyhow!(
@@ -718,7 +730,7 @@ async fn run_diarization_inner<R: Runtime>(
 
         emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
 
-        let (segments, cluster_embeddings) = run_offline_clustering(
+        let (segments, cluster_embeddings, _) = run_offline_clustering(
             samples,
             &seg_model_path,
             &embed_model_path,
@@ -751,6 +763,13 @@ async fn run_diarization_inner<R: Runtime>(
     };
 
     emit_progress(app, meeting_id, "assigning", 85, "Assigning speakers to transcript...");
+
+    sqlx::query("UPDATE meetings SET call_voices = ? WHERE id = ?")
+        .bind(call_voices)
+        .bind(meeting_id)
+        .execute(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to store the call voice count: {}", e))?;
 
     let transcripts: Vec<Transcript> = sqlx::query_as::<_, Transcript>(
         "SELECT * FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time ASC",

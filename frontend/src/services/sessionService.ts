@@ -77,6 +77,8 @@ export interface SessionView {
   calendarEvent: { id: string; source: 'apple' | 'google' | 'microsoft'; attendees: string[] } | null;
   lines: SessionLine[];
   speakers: { id: string; name: string }[];
+  /** Voices heard on the call track before the invitee cap; null without a call track. */
+  callVoices?: number | null;
   audioPath: string | null;
   audioBytes: number | null;
   folderPath: string | null;
