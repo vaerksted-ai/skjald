@@ -12,12 +12,12 @@ Status: **DRAFT, pending legal sign-off.** GDPR art. 30. Controller and processo
 |---|---|
 | Purpose | Turn a meeting recording the person chose to process in Cloud into a transcript, speaker labels and a written outcome (summary, decisions, to-dos) |
 | Data subjects | The account holder; the other people in the recording (third parties); people named in the transcript |
-| Data | Audio; transcript text; outcome text; language; saved words and vocabulary; marker times; one voice signature per speaker (numerical embedding) |
+| Data | Audio; transcript text; outcome text; language; up to 100 saved words (vocabulary); marker times; a speaker cap number (from the chosen count or the calendar invitee count, no names); one voice signature per speaker (numerical embedding). Attendee names are not sent today (PR 404, not merged) |
 | Special categories | Not intended. Audio can contain anything said in a meeting. Voice signature: **OPEN**, counsel to say whether it is biometric data (CLOUD_PRIVACY.md question 10) |
 | Recipients | Speech-to-text provider; write-up model provider; the host. Today: OpenRouter and the upstream providers it picks. Planned: Azure (speech) and AWS Bedrock (write-up). See `DPA_CHECKLIST.md` |
 | Transfers outside the EU/EEA | Today: **possible and unrecorded**, because OpenRouter chooses the upstream provider with no region pin. Planned: none, after the EU routes are live and verified. Mechanism for any remaining transfer (SCCs, DPF): **OPEN** |
 | Retention | Audio: deleted when transcription ends (a crash can leave it until the job is deleted or swept). Transcript, outcome, request details, voice signatures: 24 hours (RESULT_TTL_HOURS), then purged by the worker. The app should delete as soon as it has stored them. Provider-side retention: **OPEN** per provider |
-| Security measures | TLS in transit (host proxy). Per-install tokens; hashed sessions and codes. Audio on a service volume only during the job. Production safety check that refuses unsafe config (PR 416, not merged). Database encryption at rest and backup encryption: **OPEN** |
+| Security measures | TLS in transit (host proxy). Per-install tokens; hashed sessions and codes. Audio on a service volume only during the job. Production refuses to start on the default IP_HASH_SALT (PR 424, merged). The EU routes part of the safety check is PR 416, not merged. Database encryption at rest and backup encryption: **OPEN** |
 | Source of data | The person's device uploads it |
 
 ## Activity 2: Accounts and sign-in
@@ -28,15 +28,15 @@ Status: **DRAFT, pending legal sign-off.** GDPR art. 30. Controller and processo
 | Data subjects | Account holders |
 | Data | Email or Apple subject id; app account token; hashed sessions (90 days sliding); hashed one-time codes (10 minutes); Apple refresh token encrypted with AES-256-GCM when the key is set |
 | Recipients | Resend (email codes); Apple (identity verification, revocation on deletion) |
-| Retention | Until the account is deleted. Deleting the account removes everything; the Apple grant is revoked best effort |
+| Retention | Until the account is deleted. Deleting the account removes everything, with one exception once the trial is on: a one-way hash of the Apple id and the trial words used are kept in `trial_spent`, so the trial is once per Apple account (OPEN: counsel to confirm this is allowed and how to say it in the privacy policy). The Apple grant is revoked best effort |
 | Transfers | Resend and Apple: **OPEN** (region and mechanism) |
 
 ## Activity 3: Subscriptions and billing
 
 | Field | Entry |
 |---|---|
-| Purpose | Know which plan an account has and how many words it may use |
-| Data | Hashed original transaction id, product, tier, period, status; Apple server notifications; Stripe customer and subscription ids for card payments |
+| Purpose | Know which plan an account has and how many words it may use, including the one-time 3 hour trial for accounts signed in with Apple (off in production while TRIAL_WORDS is 0) |
+| Data | Hashed original transaction id, product, tier, period, status; Apple server notifications; Stripe customer and subscription ids for card payments (card billing is off unless STRIPE_BILLING_LIVE is true) |
 | Recipients | Apple (App Store); Stripe (card checkout and billing portal) |
 | Retention | While the account exists. Accounting retention of invoices under Danish bookkeeping law: **OPEN**, counsel |
 | Transfers | Stripe and Apple: **OPEN** |

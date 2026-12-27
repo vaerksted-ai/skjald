@@ -4,7 +4,7 @@ Status: **DRAFT, pending legal sign-off.** GDPR art. 35. First pass from the cod
 
 ## 1. What is processed and why
 
-A person on a paid plan chooses Cloud for a meeting. The app uploads the audio. The service re-encodes it, sends chunks of about 5 minutes to a speech-to-text provider, deletes the audio, sends the transcript to a language model to write the outcome, computes one voice signature per speaker, and returns the result. Results are purged after 24 hours. Full flow: `docs/CLOUD_PRIVACY.md` and `ROPA.md`.
+A person on a paid plan (or, once the trial is switched on, a one-time 3 hour trial for an account signed in with Apple) chooses Cloud for a meeting. The app uploads the audio. The service re-encodes it, sends chunks of about 5 minutes to a speech-to-text provider, deletes the audio, sends the transcript to a language model to write the outcome, computes one voice signature per speaker, and returns the result. Results are purged after 24 hours. Full flow: `docs/CLOUD_PRIVACY.md` and `ROPA.md`.
 
 Local processing stays the default (ADR-S1). Cloud exists because most phones cannot run the models.
 
@@ -31,8 +31,8 @@ Meeting audio is recorded speech of many people, including people who did not ch
 | 6 | Unauthorised access to the service or database | Per-install tokens, hashed sessions and codes, database not exposed to the network | Encryption at rest, backup encryption, access log, admin access list: **OPEN** | **OPEN** |
 | 7 | Logs hold personal data | Error text and ids; transcript text is not logged by the hviske path; the general path **OPEN** | Verify no content in logs, set log retention | **OPEN** |
 | 8 | Erasure cannot reach providers | The service deletes its own copies only | DPAs that require deletion and no retention; wording of what the app may promise | **OPEN** |
-| 9 | Scope grows silently (attendee names, saved names to the write-up) | PR 404 and PR 400 not merged | Update ROPA and this DPIA before they ship | Process risk |
-| 10 | Subscription or ledger data kept too long | 13 months ledger; word counts for life of the account | Counsel to approve the periods | **OPEN** |
+| 9 | Scope grows silently (attendee names to the Cloud write-up) | PR 404 not merged. PR 400 (saved words and names to the write-up) is merged but gives them to an on-device model only | Update ROPA and this DPIA before PR 404 ships | Process risk |
+| 10 | Subscription or ledger data kept too long | 13 months ledger; word counts for life of the account; a hash of the Apple id and trial words kept after account deletion (`trial_spent`, once the trial is on) | Counsel to approve the periods and the trial hash | **OPEN** |
 
 ## 5. Consultation and sign-off
 

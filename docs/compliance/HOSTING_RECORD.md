@@ -14,7 +14,7 @@ Status: **DRAFT.** The code names no region. Everything below that is not in the
 | Log retention | journald with MaxRetentionSec=30day set at first deploy; Loki retention **OPEN** | `docker-compose.prod.yml`, DEPLOY.md |
 | Who has admin access | **OPEN** | needs host console |
 | Hosting DPA | **OPEN** | see `DPA_CHECKLIST.md` |
-| Client IP handling | Stored only as a salted hash; proxy sets the forwarded header | `.env.example` |
+| Client IP handling | Stored only as a salted hash (production refuses the default salt, PR 424); proxy sets the forwarded header | `.env.example`, `cloud/src/config.ts` |
 
 ## What a person must check on the host
 
