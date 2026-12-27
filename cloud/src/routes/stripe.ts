@@ -4,7 +4,7 @@ import { log } from "../log.js";
 import { standing } from "../tiers.js";
 import { applyEvent, priceTiers, StripeError, verifySignature, type StripeEvent } from "../stripe.js";
 
-// Sold in packs of 10 hours (60 kr): a 6 kr sale would lose a third of itself to Stripe's fixed fee. 10 is the step, so a bigger pack can follow.
+// Sold in packs of 10 hours (70 kr): a 7 kr sale would lose over a quarter of itself to Stripe's fixed fee. 10 is the step, so a bigger pack can follow.
 const TOPUP_PACK_HOURS = 10;
 const TopupBody = z.object({ hours: z.number().int().min(TOPUP_PACK_HOURS).max(40).multipleOf(TOPUP_PACK_HOURS) });
 const CheckoutBody = z.object({ tier: z.enum(["personal", "business", "cloud29", "cloud39", "cloud59", "cloud79", "cloudunlimited"]) });

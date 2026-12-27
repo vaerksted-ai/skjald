@@ -25,6 +25,9 @@ fn quiet_ort(spec: &str) -> String {
 }
 
 fn main() {
+    // A child copy started only to read a permission exits here, before the app starts.
+    app_lib::audio::call_audio_permission::answer_preflight_if_asked();
+
     let spec = std::env::var("RUST_LOG").unwrap_or_default();
     std::env::set_var("RUST_LOG", quiet_ort(&spec));
     env_logger::init();

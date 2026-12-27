@@ -30,8 +30,9 @@ enum PlanConfig {
 
     /// Whether Home offers the 3 hour Cloud trial on a phone with little memory (`PlanLogic.offersTrialCard`). The trial itself
     /// is the service's (`trial` tier, 27,000 words, once per Sign in with Apple account) and is off there until `TRIAL_WORDS`
-    /// is set empty, so ship a build with this on only once that is done. Off: no card.
-    static let trialCardOn = true
+    /// is set empty, so ship a build with this on only once that is done. Off: no card. **Off** for 1.1, as the CTO set it on
+    /// 27 Dec 2026: the Cloud card stays hidden until Cloud plans are for sale (like `cloudPlansForSale`).
+    static let trialCardOn = false
 
     /// The trial's length as the card says it, in hours (27,000 words at `wordsPerAudioMinute`).
     static let trialHours = 3

@@ -159,7 +159,8 @@ check(!PlanLogic.offersCloud(mode: "ask", answered: false, minutes: 45, ramMib: 
 check(PlanLogic.offersCloud(mode: "ask", answered: false, minutes: 10, ramMib: gb4), "short meeting on a small phone")
 check(!PlanLogic.offersCloud(mode: "ask", answered: true, minutes: 74, ramMib: gb4), "already answered")
 let gb6: UInt64 = 6 * 1024, gb7: UInt64 = 7 * 1024
-check(PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: false, dismissed: false), "trial card: weak phone, no plan, signed out, not dismissed")
+check(PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: false, dismissed: false) == PlanConfig.trialCardOn, "trial card: weak phone, no plan, signed out, not dismissed (shown only while the switch is on)")
+check(!PlanConfig.trialCardOn, "trial card: off for 1.1 until Cloud plans are for sale")
 check(!PlanLogic.offersTrialCard(ramMib: gb7, hasPlan: false, signedIn: false, dismissed: false), "trial card: exactly 7 GiB is not weak")
 check(!PlanLogic.offersTrialCard(ramMib: gb8, hasPlan: false, signedIn: false, dismissed: false), "trial card: strong phone")
 check(!PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: true, signedIn: false, dismissed: false), "trial card: has a Cloud plan")
