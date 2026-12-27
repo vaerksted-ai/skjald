@@ -17,6 +17,8 @@ export function registerStripeWebhookRoute(app: App, ctx: Ctx): void {
   app.post("/v1/webhooks/stripe", async (c) => {
     const secret = ctx.cfg.STRIPE_WEBHOOK_SECRET;
     if (!secret) return c.json({ error: "Stripe is not configured on this server" }, 503);
+    // Billing is off: nothing is recorded as paid. 503, not 200, so Stripe keeps retrying the event until billing is switched on.
+    if (ctx.cfg.STRIPE_BILLING_LIVE !== "true") return c.json({ error: "Card billing is not switched on" }, 503);
     const raw = await c.req.text();
     if (!verifySignature(raw, c.req.header("stripe-signature"), secret, ctx.now().getTime())) return c.json({ error: "Invalid signature" }, 400);
     let event: StripeEvent;
@@ -91,7 +93,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
   app.post("/v1/billing/checkout", async (c) => {
     const accountId = c.get("accountId");
     if (!accountId) return c.json({ error: "Sign in to subscribe" }, 403);
-    if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
+    if (!ctx.stripe || cfg.STRIPE_BILLING_LIVE !== "true") return c.json({ error: "Card payments are not configured on this server" }, 503);
     const body = CheckoutBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'Send {"tier":"personal"|"business"|"cloud29"|"cloud39"|"cloud59"|"cloud79"|"cloudunlimited"}' }, 400);
     const lookupKey = Object.entries(priceTiers(cfg)).find(([, tier]) => tier === body.data.tier)?.[0];
@@ -103,6 +105,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
         accountId,
         successUrl: cfg.STRIPE_SUCCESS_URL,
         cancelUrl: cfg.STRIPE_CANCEL_URL,
+        termsUrl: cfg.STRIPE_TERMS_URL,
       });
       return c.json({ url }, 200);
     } catch (e) {
@@ -118,7 +121,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
   app.post("/v1/billing/topup", async (c) => {
     const accountId = c.get("accountId");
     if (!accountId) return c.json({ error: "Sign in to buy more hours" }, 403);
-    if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
+    if (!ctx.stripe || cfg.STRIPE_BILLING_LIVE !== "true") return c.json({ error: "Card payments are not configured on this server" }, 503);
     const body = TopupBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'Send {"hours": 10, 20, 30 or 40}' }, 400);
     const st = await standing(pool, cfg, accountId, ctx.now());
@@ -131,6 +134,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
         hours: body.data.hours,
         successUrl: cfg.STRIPE_SUCCESS_URL,
         cancelUrl: cfg.STRIPE_CANCEL_URL,
+        termsUrl: cfg.STRIPE_TERMS_URL,
       });
       return c.json({ url }, 200);
     } catch (e) {
