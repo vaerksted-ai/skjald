@@ -14,9 +14,10 @@
 //! There is no public preflight API for that service. We use the same private
 //! `TCCAccessPreflight` entry point Apple's own sample tooling relies on, resolved at runtime
 //! with `dlopen`/`dlsym` so a missing symbol degrades to "unknown" instead of a link error.
-//! It returns 0 = authorized, 1 = denied, anything else = not determined. When it is
-//! unavailable we fall back to a persisted marker (`call_audio.requested_at` in
-//! `app_settings`), so "false and never asked" is `notRequested` and "asked" is `denied`.
+//! It returns 0 = authorized, 1 = denied, anything else = not determined, which is
+//! `notRequested` even if an earlier build asked: macOS will prompt again. Only when the call
+//! is unavailable do we fall back to a persisted marker (`call_audio.requested_at` in
+//! `app_settings`), so "never asked" is `notRequested` and "asked" is `denied`.
 //!
 //! `TCCAccessPreflight` caches its first answer for the life of the process, so a grant given
 //! while the app runs would never be seen. The status is therefore read by a short-lived child
@@ -57,12 +58,14 @@ impl CallAudioPermission {
 pub enum Preflight {
     Granted,
     Denied,
-    /// Not determined yet, or the preflight API was unavailable.
+    /// macOS has no answer for this build: asking will show the prompt.
+    NotDetermined,
+    /// The preflight API was unavailable.
     Unknown,
 }
 
-/// Pure status derivation. `Denied` from the OS is authoritative; `Unknown` falls back to
-/// the persisted "we asked" marker.
+/// Pure status derivation. What the OS says is authoritative; `Unknown` falls back to the
+/// persisted "we asked" marker.
 pub fn derive_status(supported: bool, preflight: Preflight, requested_before: bool) -> CallAudioStatus {
     if !supported {
         return CallAudioStatus::Unsupported;
@@ -70,6 +73,7 @@ pub fn derive_status(supported: bool, preflight: Preflight, requested_before: bo
     match preflight {
         Preflight::Granted => CallAudioStatus::Granted,
         Preflight::Denied => CallAudioStatus::Denied,
+        Preflight::NotDetermined => CallAudioStatus::NotRequested,
         Preflight::Unknown if requested_before => CallAudioStatus::Denied,
         Preflight::Unknown => CallAudioStatus::NotRequested,
     }
@@ -107,7 +111,7 @@ mod tcc {
             match preflight(service.as_concrete_TypeRef() as *const c_void, std::ptr::null()) {
                 0 => Preflight::Granted,
                 1 => Preflight::Denied,
-                _ => Preflight::Unknown,
+                _ => Preflight::NotDetermined,
             }
         }
     }
@@ -123,12 +127,14 @@ const PREFLIGHT_ARG: &str = "--preflight-call-audio";
 const EXIT_GRANTED: i32 = 10;
 const EXIT_DENIED: i32 = 11;
 const EXIT_UNKNOWN: i32 = 12;
+const EXIT_NOT_DETERMINED: i32 = 13;
 
 fn exit_code(preflight: Preflight) -> i32 {
     match preflight {
         Preflight::Granted => EXIT_GRANTED,
         Preflight::Denied => EXIT_DENIED,
         Preflight::Unknown => EXIT_UNKNOWN,
+        Preflight::NotDetermined => EXIT_NOT_DETERMINED,
     }
 }
 
@@ -137,6 +143,7 @@ fn from_exit_code(code: Option<i32>) -> Option<Preflight> {
         EXIT_GRANTED => Some(Preflight::Granted),
         EXIT_DENIED => Some(Preflight::Denied),
         EXIT_UNKNOWN => Some(Preflight::Unknown),
+        EXIT_NOT_DETERMINED => Some(Preflight::NotDetermined),
         _ => None,
     }
 }
@@ -251,7 +258,7 @@ mod tests {
 
     #[test]
     fn unsupported_wins() {
-        for p in [Preflight::Granted, Preflight::Denied, Preflight::Unknown] {
+        for p in [Preflight::Granted, Preflight::Denied, Preflight::NotDetermined, Preflight::Unknown] {
             for asked in [false, true] {
                 assert_eq!(derive_status(false, p, asked), CallAudioStatus::Unsupported);
             }
@@ -271,6 +278,12 @@ mod tests {
     }
 
     #[test]
+    fn not_determined_can_be_asked_whatever_the_marker_says() {
+        assert_eq!(derive_status(true, Preflight::NotDetermined, false), CallAudioStatus::NotRequested);
+        assert_eq!(derive_status(true, Preflight::NotDetermined, true), CallAudioStatus::NotRequested);
+    }
+
+    #[test]
     fn unknown_uses_marker() {
         assert_eq!(derive_status(true, Preflight::Unknown, false), CallAudioStatus::NotRequested);
         assert_eq!(derive_status(true, Preflight::Unknown, true), CallAudioStatus::Denied);
@@ -278,7 +291,7 @@ mod tests {
 
     #[test]
     fn preflight_survives_the_exit_code() {
-        for p in [Preflight::Granted, Preflight::Denied, Preflight::Unknown] {
+        for p in [Preflight::Granted, Preflight::Denied, Preflight::NotDetermined, Preflight::Unknown] {
             assert_eq!(from_exit_code(Some(exit_code(p))), Some(p));
         }
         // A crash or an ordinary exit is no answer.
