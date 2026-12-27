@@ -26,21 +26,21 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "29",
+          "displayPrice" : "39",
           "familyShareable" : false,
           "groupNumber" : 2,
           "internalID" : "6740000001",
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "Skjald Cloud 29, billed monthly. 4 hours of Cloud processing a month.",
-              "displayName" : "Cloud 29",
+              "description" : "Skjald Cloud 39, billed monthly. 6 hours of Cloud processing a month.",
+              "displayName" : "Cloud 39",
               "locale" : "da_DK"
             }
           ],
           "productID" : "3005",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "Cloud 29",
+          "referenceName" : "Cloud 39",
           "subscriptionGroupID" : "21482912",
           "type" : "RecurringSubscription",
           "winbackOffers" : [
@@ -54,21 +54,21 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "59",
+          "displayPrice" : "79",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "6740000002",
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "Skjald Cloud 59, billed monthly. 9 hours of Cloud processing a month.",
-              "displayName" : "Cloud 59",
+              "description" : "Skjald Cloud 79, billed monthly. 14 hours of Cloud processing a month.",
+              "displayName" : "Cloud 79",
               "locale" : "da_DK"
             }
           ],
           "productID" : "3006",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "Cloud 59",
+          "referenceName" : "Cloud 79",
           "subscriptionGroupID" : "21482912",
           "type" : "RecurringSubscription",
           "winbackOffers" : [

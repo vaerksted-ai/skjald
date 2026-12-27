@@ -35,7 +35,7 @@ asked this way; if the person refuses in the system prompt, the app shows how to
 
 **Skjald Cloud (optional, Settings > Skjald Cloud)**
 - Sign in with Apple, or an emailed 6-digit code. Delete account is on the same screen.
-- Subscriptions are bought with In-App Purchase: Cloud 29 (`3005`) and Cloud 59 (`3006`), monthly. Restore
+- Subscriptions are bought with In-App Purchase: Cloud 39 (`3005`) and Cloud 79 (`3006`), monthly. Restore
   Purchases is on the plan sheet; Terms of Use (Apple's standard licence agreement) and Privacy Policy are linked
   there. Use a sandbox Apple Account.
 - With Process on: Cloud, the recording is uploaded for transcription and deleted by the service when
