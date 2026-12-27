@@ -94,8 +94,13 @@ do {
     s = try await core.session(meetingId: "s1")
     check(s.lines[1].edited && !s.lines[1].lowConfidence && s.lines[1].uncertainWord == nil, "a corrected line is no longer flagged")
     check(SessionLogic.pickDoubt(s.lines) == nil, "no doubt left")
+    check(s.correctedWords == 1, "one word corrected in the meeting is counted")
+    check(SessionLogic.correctedWordsLine(s.correctedWords) == "1 word corrected in this meeting.", "the count line says 1 word")
+    check(SessionLogic.correctedWordsLine(0) == nil && SessionLogic.correctedWordsLine(3) == "3 words corrected in this meeting.", "no line for none, plural for more")
     let back = try await core.editTranscriptLine(meetingId: "s1", lineId: "l1", text: "I spoke with Bergman about the price band.", speakerId: nil, addToVocabulary: false)
     check(back == nil, "restoring the original removes the correction")
+    s = try await core.session(meetingId: "s1")
+    check(s.correctedWords == 0, "a restored line no longer counts")
 
     // MARK: Notes, title, tags, opened
     let note = try await core.addSessionNote(meetingId: "s1", text: "Follow up Friday")

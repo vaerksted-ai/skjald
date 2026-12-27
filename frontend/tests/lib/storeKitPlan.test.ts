@@ -22,7 +22,7 @@ const entitlement = (over: Partial<StoreEntitlement> = {}): StoreEntitlement => 
 
 describe('the product id', () => {
   test('is the App Store Connect product id, in one place', () => {
-    expect(SKJALD_CLOUD_PRODUCT_ID).toBe('3002');
+    expect(SKJALD_CLOUD_PRODUCT_ID).toBe('3005');
   });
 });
 
