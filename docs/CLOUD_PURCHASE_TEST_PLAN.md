@@ -7,28 +7,33 @@ without a device is listed at the end ("What is already proven") so you know wha
 What the run proves, and nothing else does: Apple's real certificates and payloads verify in `cloud/` (`PUT /v1/entitlements/apple`
 and `POST /v1/apple/notifications`), the paywall sheet works against the real store, and the renewal/expiry notifications arrive.
 
-The plan terms this script checks (CCO numbers of 20 Nov 2026; the same as `skjald-ios/Sources/Features/Plans/PlanConfig.swift` and
-`skjald-ios/Skjald.storekit`). Minimum is for iPhone and iPad only:
+The product ids this script checks (the same as `skjald-ios/Sources/Features/Plans/PlanConfig.swift` and
+`skjald-ios/Skjald.storekit`). The Cloud plans are for iPhone and iPad only:
 
-| Plan | Product | Price | Cloud hours a month | Meetings a month |
-|---|---|---|---|---|
-| Minimum | 3004 | 19 DKK | 2 h | 7 |
-| Standard (code name personal) | 3002 | 49 DKK | 7 h | 30 |
-| Business | 3003 | 119 DKK | 18 h | 100 |
+| Product | Id | Price | Cloud hours a month |
+|---|---|---|---|
+| Cloud 29 | 3005 | 29 DKK | 4 h |
+| Cloud 59 | 3006 | 59 DKK | 9 h |
+| Cloud Unlimited | 3007 | 149 DKK | shown as unlimited; the 60 h fair use is stated only in the terms, never as an hour meter in the app |
+| Top-up (consumable) | 3008 | 60 DKK | 10 h, one pack per purchase |
+
+3002 (Standard), 3003 (Business) and 3004 (Minimum) are retired: not sold, still mapped on the server while anyone holds one. The
+older steps below that name them (and the plan counts) predate this ladder and have not been rewritten; use 3005/3006/3007 for
+the subscription steps and 3008 for the top-up step.
 
 ## 0. Before you start
 
 - **Paid Apple Developer Program**, the Paid Applications agreement signed (tax and banking), the app record `skjald.vaerksted.ai`,
-  one subscription group with **3004** (Minimum, 1 month, 19 DKK), **3002** (Standard, 1 month, 49 DKK) and **3003** (Business, 1 month,
-  119 DKK), each with a localisation and a review screenshot. **No introductory offer, no free trial, on any of them** (the rule; also
+  one subscription group with **3005** (Cloud 29, 1 month, 29 DKK), **3006** (Cloud 59, 1 month, 59 DKK) and **3007** (Cloud Unlimited,
+  1 month, 149 DKK), plus the consumable **3008** (top-up, 60 DKK), each with a localisation and a review screenshot. **No introductory offer, no free trial, on any of them** (the rule; also
   in `Skjald.storekit`). Business is level 1 in the group, Standard level 2, Minimum level 3 (`groupNumber` in `Skjald.storekit`).
 - **Sandbox Apple Account**: App Store Connect > Users and Access > Sandbox > Test Accounts > +. Use a new address you control
   that is not an Apple ID. Pick the DK territory so the price is in DKK.
 - **The service**, reachable over HTTPS from the phone and from Apple (a tunnel is fine for sandbox). `cloud/` env:
   `APPLE_ROOT_CERTS_DIR` (a folder with Apple's roots as `.cer`: Apple Root CA - G3 is the one that matters, from
   https://www.apple.com/certificateauthority/), `APPLE_BUNDLE_ID=skjald.vaerksted.ai`, `APPLE_ALLOW_SANDBOX=true`,
-  `APPLE_PRODUCT_TIERS={"3002":"personal","3003":"business"}` plus 3004 mapped to the Minimum tier id in the `tiers` table
-  (`APPLE_PRODUCT_TIERS` is read by `productTierId` in `cloud/src/tiers.ts`; confirm the Minimum id there before the run),
+  `APPLE_PRODUCT_TIERS={"3005":"cloud29","3006":"cloud59","3007":"cloudunlimited"}` (keep the retired 3002/3003/3004 mapped as in
+  `cloud/deploy/.env.prod.example`; read by `productTierId` in `cloud/src/tiers.ts`) and `APPLE_TOPUP_PRODUCT_ID=3008`,
   `APPLE_APP_ID=<the numeric Apple id of the app>` (needed for
   Production transactions, i.e. after release), `TRIAL_WORDS=0`. Check `GET /ready` and that the log has **no**
   `apple_verifier_unavailable` line (that line means the roots folder is empty or no environment is enabled).

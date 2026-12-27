@@ -179,7 +179,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     let data = try! Data(contentsOf: URL(fileURLWithPath: dir + "/Skjald.storekit"))
     let config = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
     let oneTime = (config["products"] as? [[String: Any]]) ?? []
-    check(oneTime.map { $0["productID"] as? String } == [PlanConfig.topupProductID] && oneTime.first?["type"] as? String == "Consumable", "the only one-time product is the consumable top-up")
+    check(oneTime.map { $0["productID"] as? String } == [PlanConfig.topupProductID] && oneTime.first?["type"] as? String == "Consumable", "the only one-time product is the top-up consumable (3008)")
     let groups = config["subscriptionGroups"] as! [[String: Any]]
     check(groups.count == 1, "one subscription group, so the Cloud plans replace each other")
     let subs = groups.flatMap { $0["subscriptions"] as! [[String: Any]] }
