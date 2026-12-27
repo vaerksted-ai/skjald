@@ -35,6 +35,8 @@ else
 fi
 
 # 3. Switches that must be off in 1.1 (plans cannot be bought: Apple products 3005 to 3008 had no metadata on 27 Dec).
+grep -qE 'static let sheetSellsPlans = false' "$HERE/Sources/Features/Plans/PlanConfig.swift" \
+  && ok "PlanConfig.sheetSellsPlans is false (no plan sheet, no See plans)" || bad "PlanConfig.sheetSellsPlans is not false: plans would be on sale with no Apple product metadata"
 grep -qE 'static let cloudPlansForSale = false' "$HERE/Sources/Features/Plans/PlanConfig.swift" \
   && ok "PlanConfig.cloudPlansForSale is false" || bad "PlanConfig.cloudPlansForSale is not false"
 grep -qE 'static let trialCardOn = false' "$HERE/Sources/Features/Plans/PlanConfig.swift" \
