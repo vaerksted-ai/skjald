@@ -43,20 +43,28 @@ STEM="sherpa-onnx-v$VERSION-$PLAT-static-lib"
 CACHE="$TARGET_DIR/sherpa-onnx-prebuilt"
 LIB="$CACHE/$STEM/lib"
 
-if [ ! -d "$LIB" ]; then
+# A restored CI cache can hold an extracted lib folder that is missing libonnxruntime.a (seen on
+# 27 Dec 2026). Trust the folder only when the file is in it; otherwise unpack the archive again,
+# and fetch a fresh archive if the cached one is damaged.
+if [ ! -f "$LIB/libonnxruntime.a" ]; then
   mkdir -p "$CACHE"
   ARCHIVE="$CACHE/$STEM.tar.bz2"
-  if [ ! -f "$ARCHIVE" ]; then
-    if [ -n "${SHERPA_ONNX_ARCHIVE_DIR:-}" ] && [ -f "$SHERPA_ONNX_ARCHIVE_DIR/$STEM.tar.bz2" ]; then
-      cp "$SHERPA_ONNX_ARCHIVE_DIR/$STEM.tar.bz2" "$ARCHIVE.part"
-    else
-      echo "Downloading $STEM.tar.bz2" >&2
-      curl -fL --retry 3 -o "$ARCHIVE.part" \
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$VERSION/$STEM.tar.bz2"
+  for attempt in cached fresh; do
+    if [ "$attempt" = fresh ]; then rm -f "$ARCHIVE"; fi
+    if [ ! -f "$ARCHIVE" ]; then
+      if [ -n "${SHERPA_ONNX_ARCHIVE_DIR:-}" ] && [ -f "$SHERPA_ONNX_ARCHIVE_DIR/$STEM.tar.bz2" ]; then
+        cp "$SHERPA_ONNX_ARCHIVE_DIR/$STEM.tar.bz2" "$ARCHIVE.part"
+      else
+        echo "Downloading $STEM.tar.bz2" >&2
+        curl -fL --retry 3 -o "$ARCHIVE.part" \
+          "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$VERSION/$STEM.tar.bz2"
+      fi
+      mv "$ARCHIVE.part" "$ARCHIVE"
     fi
-    mv "$ARCHIVE.part" "$ARCHIVE"
-  fi
-  tar -xjf "$ARCHIVE" -C "$CACHE"
+    rm -rf "$CACHE/$STEM"
+    if tar -xjf "$ARCHIVE" -C "$CACHE" && [ -f "$LIB/libonnxruntime.a" ]; then break; fi
+    echo "unpacking $STEM.tar.bz2 did not give $LIB/libonnxruntime.a ($attempt archive)" >&2
+  done
 fi
 
 if [ ! -f "$LIB/libonnxruntime.a" ]; then

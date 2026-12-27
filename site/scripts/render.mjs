@@ -22,7 +22,7 @@ posthog.init('phc_tfrEvZMAfNvPzmof6dHMndPEDuLe4wNdPDBTUJA66Zww',{api_host:'https
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-cta]');if(a)posthog.capture('cta_click',{cta:a.getAttribute('data-cta'),cta_text:(a.textContent||'').trim().slice(0,80),cta_href:a.getAttribute('href'),page_path:location.pathname},{send_instantly:true})});
 </script>`;
 // The page-type meta tag feeds before_send in the snippet above. One fixed list for every Maskin, Værksted and Skjald site.
-const PAGE_TYPE = { home: 'home', hub: 'hub', guide: 'guide', compare: 'comparison', privacy: 'legal', support: 'other', changelog: 'changelog', thanks: 'other', error: 'other' };
+const PAGE_TYPE = { home: 'home', hub: 'hub', guide: 'guide', compare: 'comparison', privacy: 'legal', terms: 'legal', support: 'other', changelog: 'changelog', thanks: 'other', error: 'other' };
 const LOCALE = { da: 'da_DK', sv: 'sv_SE', en: 'en_US' };
 
 function head(p, m, { titleTag, description, ogType, jsonld }) {
