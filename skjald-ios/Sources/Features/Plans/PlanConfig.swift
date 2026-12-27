@@ -10,7 +10,7 @@ enum PlanConfig {
     /// Hours of audio each Cloud plan includes per month. The service counts words (`CloudAccountStatus.usageLimitWords`);
     /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`]: Cloud 39 is 54 000 words
     /// (6 h) and Cloud 79 is 126 000 words (14 h) at 150 words a minute (the ladder Sebastian decided on 26 Dec 2026). The
-    /// service still counts the older 36 000 and 81 000 words (`tiers` in cloud/) until its limits are changed to match.
+    /// service has the same limits (migration 211 in cloud/).
     /// If the words per tier change in the service, change these with them.
     static let cloud39Hours = 6
     static let cloud79Hours = 14
