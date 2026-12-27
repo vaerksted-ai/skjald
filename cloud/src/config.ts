@@ -56,7 +56,7 @@ const Env = z.object({
   // Mixed into the stored hash of a client IP (per-IP install limit). Set it in production.
   // Comma-separated email domains whose accounts are on the Enterprise tier: no store subscription, billed outside the app.
   ENTERPRISE_EMAIL_DOMAINS: z.string().default("meshfirm.com"),
-  IP_HASH_SALT: z.string().default("skjald-cloud"),
+  IP_HASH_SALT: z.string().default("skjald-cloud"), // DEFAULT_IP_HASH_SALT; loadConfig refuses it in production
   // Stripe, the way a Mac (or any non-App-Store) install buys a plan. Unset STRIPE_SECRET_KEY: the checkout and portal
   // routes answer 503. The webhook needs STRIPE_WEBHOOK_SECRET (the endpoint's signing secret, whsec_...).
   STRIPE_SECRET_KEY: z.string().optional(),
@@ -184,8 +184,16 @@ const SyncEnv = z.object({
 
 export type Config = z.infer<typeof Env> & z.infer<typeof RuntimeEnv> & z.infer<typeof SyncEnv>;
 
+/** The IP_HASH_SALT a host that never set one gets. A public string: fine on a laptop, not behind real traffic. */
+export const DEFAULT_IP_HASH_SALT = "skjald-cloud";
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  return { ...Env.parse(env), ...RuntimeEnv.parse(env), ...SyncEnv.parse(env) };
+  const cfg = { ...Env.parse(env), ...RuntimeEnv.parse(env), ...SyncEnv.parse(env) };
+  // The stored client-IP hash is only as private as its salt. With the public default anyone can rebuild an IP from a stored hash.
+  if (cfg.NODE_ENV === "production" && cfg.IP_HASH_SALT === DEFAULT_IP_HASH_SALT) {
+    throw new Error("IP_HASH_SALT must be set to a private random value when NODE_ENV=production (openssl rand -hex 32).");
+  }
+  return cfg;
 }
 
 export function parseApiKeys(raw: string): Map<string, string> {
