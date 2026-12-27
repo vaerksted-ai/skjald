@@ -92,6 +92,72 @@ describe("metrics", () => {
   });
 });
 
+describe("launch counts", () => {
+  // Reads the gauges registered by the server started in the test above (one registry per process). Values are compared as before/after
+  // deltas, so rows other tests leave in the shared database do not matter.
+  const read = async (name: string) => {
+    const m = await registry.getSingleMetric(name)!.get();
+    return Object.fromEntries(m.values.map((v) => [v.labels.store ?? "", v.value]));
+  };
+  const names = ["skjald_accounts_total", "skjald_accounts_created_7d", "skjald_accounts_active_7d", "skjald_jobs_finished_7d", "skjald_words_7d", "skjald_subscriptions_total", "skjald_subscriptions_created_7d", "skjald_topups_total", "skjald_topups_created_7d"];
+  const snapshot = async () => Object.fromEntries(await Promise.all(names.map(async (n) => [n, await read(n)] as const)));
+
+  it("counts accounts, active accounts, finished jobs and words, subscriptions by store and top-ups, from the kept tables", async () => {
+    const before = await snapshot();
+    const [old, a, b] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    await pool.query("INSERT INTO accounts (id, email, created_at) VALUES ($1,'count-old@example.test', now() - interval '30 days'), ($2,'count-a@example.test', now() - interval '1 day'), ($3,'count-b@example.test', now())", [old, a, b]);
+    // usage_words: account a has two finished jobs this week (100 + 250 words), account old one 30 days ago (999 words, outside the window).
+    await pool.query(
+      `INSERT INTO usage_words (job_id, account_id, words, on_trial, counted_at) VALUES
+         ($1,$3,100,true, now() - interval '2 days'), ($2,$3,250,true, now()), ($4,$5,999,true, now() - interval '30 days')`,
+      [crypto.randomUUID(), crypto.randomUUID(), a, crypto.randomUUID(), old],
+    );
+    const sub = (account: string, provider: "apple" | "stripe", ageDays: number) =>
+      pool.query(
+        `INSERT INTO subscriptions (account_id, original_transaction_id, product_id, status, original_purchase_date, period_start, period_end, environment, provider, created_at)
+         VALUES ($1,$2,'p','active', now(), now(), now() + interval '30 days','production',$3, now() - make_interval(days => $4))`,
+        [account, `count-${crypto.randomUUID()}`, provider, ageDays],
+      );
+    await sub(old, "stripe", 30);
+    await sub(a, "stripe", 1);
+    await sub(b, "apple", 0);
+    const topup = (account: string, ageDays: number) =>
+      pool.query("INSERT INTO topups (id, account_id, hours, words, created_at) VALUES ($1,$2,5,45000, now() - make_interval(days => $3))", [`count-${crypto.randomUUID()}`, account, ageDays]);
+    await topup(old, 30);
+    await topup(a, 2);
+
+    const after = await snapshot();
+    const delta = (n: string, store = "") => (after[n]![store] ?? 0) - (before[n]![store] ?? 0);
+    expect(delta("skjald_accounts_total")).toBe(3);
+    expect(delta("skjald_accounts_created_7d")).toBe(2);
+    expect(delta("skjald_accounts_active_7d")).toBe(1);
+    expect(delta("skjald_jobs_finished_7d")).toBe(2);
+    expect(delta("skjald_words_7d")).toBe(350);
+    expect(delta("skjald_subscriptions_total", "stripe")).toBe(2);
+    expect(delta("skjald_subscriptions_total", "apple")).toBe(1);
+    expect(delta("skjald_subscriptions_created_7d", "stripe")).toBe(1);
+    expect(delta("skjald_subscriptions_created_7d", "apple")).toBe(1);
+    expect(delta("skjald_topups_total")).toBe(2);
+    expect(delta("skjald_topups_created_7d")).toBe(1);
+    expect(Object.keys(after["skjald_subscriptions_total"]!).sort()).toEqual(["apple", "stripe"]);
+
+    // Counts only: the exposed text carries no account id or email.
+    const text = await registry.metrics();
+    for (const leak of [old, a, b, "example.test"]) expect(text).not.toContain(leak);
+  });
+
+  it("logs a warning and keeps the last value when a query fails", async () => {
+    const before = await snapshot();
+    const real = pool.query.bind(pool);
+    (pool as { query: unknown }).query = () => Promise.reject(new Error("down"));
+    try {
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      (pool as { query: unknown }).query = real;
+    }
+  });
+});
+
 describe("deploy config", () => {
   it("alert rules only select series the service exposes (an alert on a renamed metric would silently match nothing)", async () => {
     const dir = path.join(__dirname, "..", "deploy", "observability", "alerts");
