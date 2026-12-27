@@ -10,7 +10,7 @@ import { createSession } from "../src/accounts.js";
 import { createApp } from "../src/app.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, type Pool } from "../src/db.js";
-import { applyEvent, mapStatus, priceTiers, StripeClient, StripeError, toFields, verifySignature, type StripeEvent, type StripeSubscription } from "../src/stripe.js";
+import { applyEvent, CONSENT_VERSION, mapStatus, priceTiers, StripeClient, StripeError, toFields, verifySignature, type StripeEvent, type StripeSubscription } from "../src/stripe.js";
 
 // Port 54412: the other test files use 54321, 54330/54331/54351/54377/54380, 54390, 54395, 54401 to 54405 and 54410.
 const PORT = 54412;
@@ -47,6 +47,7 @@ beforeAll(async () => {
     DATA_DIR: path.join(dir, "data"),
     STRIPE_SECRET_KEY: "sk_test_x",
     STRIPE_WEBHOOK_SECRET: SECRET,
+    STRIPE_BILLING_LIVE: "true",
   });
   pool = createPool(cfg.DATABASE_URL);
   await migrate(pool);
@@ -164,7 +165,9 @@ const STRIPE_AMOUNTS: Record<string, number> = {
   skjald_cloud_personal_monthly: 4900,
   skjald_cloud_business_monthly: 14900,
   skjald_cloud_29_monthly: 2900,
+  skjald_cloud_39_monthly: 3900,
   skjald_cloud_59_monthly: 5900,
+  skjald_cloud_79_monthly: 7900,
   skjald_cloud_149_monthly: 14900,
   skjald_cloud_topup_hour: 600,
 };
@@ -175,8 +178,8 @@ describe("the routes", () => {
   const fakeStripe = {
     createCustomer: async (accountId: string) => (calls.push(`customer:${accountId}`), `cus_${accountId}`),
     priceIdForLookupKey: async (k: string) => (calls.push(`price:${k}`), "price_x"),
-    createCheckout: async (o: { customerId: string; priceId: string }) => (calls.push(`checkout:${o.customerId}:${o.priceId}`), "https://checkout.stripe.test/c/1"),
-    createTopupCheckout: async (o: { customerId: string; priceId: string; hours: number }) => (calls.push(`topup:${o.customerId}:${o.priceId}:${o.hours}`), "https://checkout.stripe.test/t/1"),
+    createCheckout: async (o: { customerId: string; priceId: string; termsUrl: string }) => (calls.push(`checkout:${o.customerId}:${o.priceId}:${o.termsUrl}`), "https://checkout.stripe.test/c/1"),
+    createTopupCheckout: async (o: { customerId: string; priceId: string; hours: number; termsUrl: string }) => (calls.push(`topup:${o.customerId}:${o.priceId}:${o.hours}:${o.termsUrl}`), "https://checkout.stripe.test/t/1"),
     createPortal: async (c: string) => (calls.push(`portal:${c}`), "https://billing.stripe.test/p/1"),
     deleteCustomer: async (c: string) => void calls.push(`delete:${c}`),
     priceForLookupKey: async (k: string) => {
@@ -213,7 +216,9 @@ describe("the routes", () => {
       { tier: "personal", amount: 4900, currency: "dkk", interval: "month" },
       { tier: "business", amount: 14900, currency: "dkk", interval: "month" },
       { tier: "cloud29", amount: 2900, currency: "dkk", interval: "month" },
+      { tier: "cloud39", amount: 3900, currency: "dkk", interval: "month" },
       { tier: "cloud59", amount: 5900, currency: "dkk", interval: "month" },
+      { tier: "cloud79", amount: 7900, currency: "dkk", interval: "month" },
       { tier: "cloudunlimited", amount: 14900, currency: "dkk", interval: "month" },
     ]);
     const n = calls.length;
@@ -226,16 +231,16 @@ describe("the routes", () => {
     noPrice.add("skjald_cloud_business_monthly");
     const some = await app().request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
     expect(some.status).toBe(200);
-    expect((await some.json()).prices.map((p: { tier: string }) => p.tier)).toEqual(["cloud29", "cloud59", "cloudunlimited"]);
+    expect((await some.json()).prices.map((p: { tier: string }) => p.tier)).toEqual(["cloud29", "cloud39", "cloud59", "cloud79", "cloudunlimited"]);
     for (const k of Object.keys(STRIPE_AMOUNTS)) noPrice.add(k);
     const none = await app().request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
     expect(none.status).toBe(502);
     noPrice.clear();
   });
 
-  it("sells Cloud 29, Cloud 59 and Cloud Unlimited by card: checkout takes the tier, and the paid subscription gives 36,000, 81,000 and 540,000 words (60 hours)", async () => {
+  it("sells Cloud 29, 39, 59, 79 and Cloud Unlimited by card: checkout takes the tier, and the paid subscription gives 36,000, 54,000, 81,000, 126,000 and 540,000 words (60 hours)", async () => {
     const { standing } = await import("../src/tiers.js");
-    for (const [tier, key, words] of [["cloud29", "skjald_cloud_29_monthly", 36000], ["cloud59", "skjald_cloud_59_monthly", 81000], ["cloudunlimited", "skjald_cloud_149_monthly", 540000]] as const) {
+    for (const [tier, key, words] of [["cloud29", "skjald_cloud_29_monthly", 36000], ["cloud39", "skjald_cloud_39_monthly", 54000], ["cloud59", "skjald_cloud_59_monthly", 81000], ["cloud79", "skjald_cloud_79_monthly", 126000], ["cloudunlimited", "skjald_cloud_149_monthly", 540000]] as const) {
       calls.length = 0;
       const { id, token } = await signedIn(`${tier}@example.com`);
       const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier }) });
@@ -264,7 +269,7 @@ describe("the routes", () => {
     expect(r.status).toBe(200);
     expect((await r.json()).url).toBe("https://checkout.stripe.test/t/1");
     expect(calls).toContain("price:skjald_cloud_topup_hour");
-    expect(calls.some((c) => c.startsWith("topup:") && c.endsWith(":price_x:10"))).toBe(true);
+    expect(calls.some((c) => c.startsWith("topup:") && c.endsWith(":price_x:10:https://skjald.app/terms"))).toBe(true);
 
     const session = (sid: string, extra: Record<string, unknown> = {}) => ({ id: sid, mode: "payment", payment_status: "paid", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, ...extra });
     const post = async (type: string, obj: Record<string, unknown>) => {
@@ -376,7 +381,7 @@ describe("the routes", () => {
     const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "business" }) });
     expect(r.status).toBe(200);
     expect((await r.json()).url).toBe("https://checkout.stripe.test/c/1");
-    expect(calls).toEqual([`customer:${id}`, "price:skjald_cloud_business_monthly", `checkout:cus_${id}:price_x`]);
+    expect(calls).toEqual([`customer:${id}`, "price:skjald_cloud_business_monthly", `checkout:cus_${id}:price_x:https://skjald.app/terms`]);
     calls.length = 0;
     await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "personal" }) });
     expect(calls[0]).toBe("price:skjald_cloud_personal_monthly"); // the customer was kept, not made again
@@ -413,6 +418,79 @@ describe("the routes", () => {
   });
 });
 
+describe("card billing switched off", () => {
+  const calls: string[] = [];
+  const fakeStripe = {
+    createCustomer: async () => (calls.push("customer"), "cus_x"),
+    priceIdForLookupKey: async () => (calls.push("price"), "price_x"),
+    createCheckout: async () => (calls.push("checkout"), "https://checkout.stripe.test/c/1"),
+    createTopupCheckout: async () => (calls.push("topup"), "https://checkout.stripe.test/t/1"),
+  } as unknown as StripeClient;
+  const offApp = () => createApp(pool, { ...cfg, STRIPE_BILLING_LIVE: "false" }, { stripe: fakeStripe, now: () => new Date(NOW) });
+
+  it("sells nothing: checkout and top-up answer 503 before they reach Stripe", async () => {
+    const id = await account("off1@example.com");
+    const token = await createSession(pool, cfg, id, { platform: "macos", appVersion: "0.4.3" }, new Date(NOW));
+    const hdr = { "content-type": "application/json", "x-skjald-client": "mac/0.4.3", authorization: `Bearer ${token}` };
+    const a = await offApp().request("/v1/billing/checkout", { method: "POST", headers: hdr, body: JSON.stringify({ tier: "personal" }) });
+    const b = await offApp().request("/v1/billing/topup", { method: "POST", headers: hdr, body: JSON.stringify({ hours: 10 }) });
+    expect([a.status, b.status]).toEqual([503, 503]);
+    expect(calls).toEqual([]);
+  });
+
+  it("records nothing from a signed webhook (a plan, a top-up, a refund, a dispute), writes no event row, and still answers 200", async () => {
+    const id = await account("off2@example.com");
+    const ev = event("customer.subscription.created", sub({ id: "sub_off", metadata: { account_id: id } }));
+    const body = JSON.stringify(ev);
+    const post = (b: string, sig = sign(b)) => offApp().request("/v1/webhooks/stripe", { method: "POST", body: b, headers: { "stripe-signature": sig } });
+    const r = await post(body);
+    expect(r.status).toBe(200);
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'stripe:sub_off'")).rowCount).toBe(0);
+    expect((await pool.query("SELECT 1 FROM stripe_events WHERE id = $1", [ev.id])).rowCount).toBe(0);
+    // A top-up payment and a full refund are ignored the same way.
+    const topup = JSON.stringify({ id: `evt_${randomUUID()}`, type: "checkout.session.completed", created: ++eventClock, data: { object: { id: "cs_off_topup", mode: "payment", payment_status: "paid", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, payment_intent: "pi_off" } } });
+    const refund = JSON.stringify({ id: `evt_${randomUUID()}`, type: "charge.refunded", created: ++eventClock, data: { object: { id: "ch_off", payment_intent: "pi_off", refunded: true } } });
+    expect([(await post(topup)).status, (await post(refund)).status]).toEqual([200, 200]);
+    expect((await pool.query("SELECT 1 FROM topups WHERE account_id = $1", [id])).rowCount).toBe(0);
+    expect((await pool.query("SELECT 1 FROM stripe_events WHERE id IN ($1, $2)", [JSON.parse(topup).id, JSON.parse(refund).id])).rowCount).toBe(0);
+    // The signature is still checked while billing is off.
+    expect((await post(body, sign(body, sec(NOW), "whsec_wrong"))).status).toBe(400);
+  });
+
+  it("an empty value counts as off, and the same signed event is recorded once the switch is on", async () => {
+    expect(loadConfig({ DATABASE_URL: "postgres://x", OPENROUTER_API_KEY: "x", API_KEYS: "skjald:k", STRIPE_BILLING_LIVE: "" }).STRIPE_BILLING_LIVE).toBe("false");
+    const id = await account("off3@example.com");
+    const body = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_off_then_on", metadata: { account_id: id } })));
+    const send = (app: ReturnType<typeof offApp>) => app.request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
+    expect((await send(offApp())).status).toBe(200);
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'stripe:sub_off_then_on'")).rowCount).toBe(0);
+    const on = createApp(pool, cfg, { stripe: fakeStripe, now: () => new Date(NOW) });
+    expect((await send(on)).status).toBe(200);
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'stripe:sub_off_then_on'")).rowCount).toBe(1);
+  });
+
+  it("defaults to off, so a deploy that does not name the switch sells nothing", () => {
+    expect(loadConfig({ DATABASE_URL: "postgres://x", OPENROUTER_API_KEY: "x", API_KEYS: "skjald:k" }).STRIPE_BILLING_LIVE).toBe("false");
+  });
+});
+
+describe("the consent answer on a paid checkout", () => {
+  it("warns when a paid subscription or top-up session has no accepted terms, and stays quiet when it has", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation(((line: unknown) => void lines.push(String(line))) as never);
+    const session = (id: string, consent: unknown) => ({ id: `evt_${randomUUID()}`, type: "checkout.session.completed", created: sec(NOW), data: { object: { id, mode: "subscription", payment_status: "paid", consent } } }) as unknown as StripeEvent;
+    try {
+      await applyEvent(pool, cfg, session("cs_no_consent", null));
+      await applyEvent(pool, cfg, session("cs_consent", { terms_of_service: "accepted" }));
+    } finally {
+      spy.mockRestore();
+    }
+    const warned = lines.filter((l) => l.includes("checkout_without_consent"));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("cs_no_consent");
+  });
+});
+
 describe("the Stripe client", () => {
   it("asks for a VAT-aware subscription checkout with the account in the metadata", async () => {
     let seen: { url: string; body: string; auth: string } | undefined;
@@ -420,7 +498,7 @@ describe("the Stripe client", () => {
       seen = { url, body: String(init.body), auth: String((init.headers as Record<string, string>).Authorization) };
       return Response.json({ url: "https://checkout.stripe.com/x" });
     }) as unknown as typeof fetch);
-    await client.createCheckout({ customerId: "cus_1", priceId: "price_1", accountId: "acc_1", successUrl: "https://s", cancelUrl: "https://c" });
+    await client.createCheckout({ customerId: "cus_1", priceId: "price_1", accountId: "acc_1", successUrl: "https://s", cancelUrl: "https://c", termsUrl: "https://t.test/terms" });
     const form = new URLSearchParams(seen!.body);
     expect(seen!.url).toBe("https://api.stripe.com/v1/checkout/sessions");
     expect(seen!.auth).toBe("Bearer sk_test_k");
@@ -431,6 +509,12 @@ describe("the Stripe client", () => {
     expect(form.get("customer_update[address]")).toBe("auto");
     expect(form.get("subscription_data[metadata][account_id]")).toBe("acc_1");
     expect(form.get("client_reference_id")).toBe("acc_1");
+    // The withdrawal-right consent: a required box, linking the terms, that the buyer cannot pay without.
+    expect(form.get("consent_collection[terms_of_service]")).toBe("required");
+    expect(form.get("custom_text[terms_of_service_acceptance][message]")).toContain("(https://t.test/terms)");
+    expect(form.get("custom_text[terms_of_service_acceptance][message]")).toContain("right of withdrawal");
+    expect(form.get("metadata[consent_version]")).toBe(CONSENT_VERSION);
+    expect(form.get("subscription_data[metadata][consent_version]")).toBe(CONSENT_VERSION);
   });
 
   it("asks for a one-time payment for the hours, with the hours and the account in the metadata", async () => {
@@ -439,7 +523,7 @@ describe("the Stripe client", () => {
       body = String(init.body);
       return Response.json({ url: "https://checkout.stripe.com/t" });
     }) as unknown as typeof fetch);
-    await client.createTopupCheckout({ customerId: "cus_1", priceId: "price_h", accountId: "acc_1", hours: 3, successUrl: "https://s", cancelUrl: "https://c" });
+    await client.createTopupCheckout({ customerId: "cus_1", priceId: "price_h", accountId: "acc_1", hours: 3, successUrl: "https://s", cancelUrl: "https://c", termsUrl: "https://t.test/terms" });
     const form = new URLSearchParams(body);
     expect(form.get("mode")).toBe("payment");
     expect(form.get("line_items[0][price]")).toBe("price_h");
@@ -448,6 +532,8 @@ describe("the Stripe client", () => {
     expect(form.get("metadata[hours]")).toBe("3");
     expect(form.get("metadata[account_id]")).toBe("acc_1");
     expect(form.get("automatic_tax[enabled]")).toBe("true");
+    expect(form.get("consent_collection[terms_of_service]")).toBe("required");
+    expect(form.get("metadata[consent_version]")).toBe(CONSENT_VERSION);
   });
 
   it("turns a Stripe error into a StripeError and a missing price into a 404", async () => {

@@ -18,11 +18,11 @@ export const GUIDES_END = '<!-- guides:end -->';
 export const LANGS = ['en', 'da', 'sv'];
 export const STATUSES = ['draft', 'review', 'live'];
 export const SOURCES = ['static', 'generated'];
-export const TYPES = ['home', 'guide', 'hub', 'compare', 'privacy', 'support', 'changelog', 'thanks', 'error'];
+export const TYPES = ['home', 'guide', 'hub', 'compare', 'privacy', 'terms', 'support', 'changelog', 'thanks', 'error'];
 // Never listed in the sitemap or llms.txt.
 export const UNLISTED_TYPES = ['thanks', 'error'];
 // One English copy shared by all languages, listed under "Shared" in llms.txt.
-export const SHARED_TYPES = ['privacy', 'support', 'changelog'];
+export const SHARED_TYPES = ['privacy', 'terms', 'support', 'changelog'];
 
 export const LANG_NAMES = { en: 'English', da: 'Dansk', sv: 'Svenska' };
 const REQUIRED_KEYS = [
