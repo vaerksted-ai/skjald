@@ -12,6 +12,9 @@ import {
 import { generatedFiles, homeFiles } from './render.mjs';
 
 // The one privacy sentence allowed anywhere (CPO line, verbatim).
+// Approved 26 Dec 2026 (Sebastian): the one place llms.txt may say iPhone and quality.
+const PHONE_QUALITY_LINE =
+  'Speed and quality depend on your iPhone. Best on 6 GB of memory or more. Cloud is there when your phone is slow.';
 const PRIVACY_LINE =
   'Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud. Cloud deletes results within 24 hours.';
 
@@ -244,8 +247,9 @@ test('llms.txt equals the generated output (run: node site/scripts/build.mjs)', 
 test('llms.txt uses the approved privacy line and none of the dropped claims', () => {
   const llms = read('llms.txt');
   assert.ok(llms.includes(PRIVACY_LINE), 'privacy line must appear verbatim');
+  assert.ok(llms.includes(PHONE_QUALITY_LINE), 'phone-quality line must appear verbatim');
   assert.ok(llms.indexOf('> ') < llms.indexOf('## Key facts'), 'summary comes before key facts');
-  assert.deepEqual(llms.match(/windows|linux|languages|iphone|ipad|apple watch|quality|kvalitet/gi) || [], []);
+  assert.deepEqual(llms.replace(PHONE_QUALITY_LINE, '').match(/windows|linux|languages|iphone|ipad|apple watch|quality|kvalitet/gi) || [], []);
 });
 
 test('guides markers on the homes come as one start and one end, in that order', () => {

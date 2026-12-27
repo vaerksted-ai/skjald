@@ -3,7 +3,7 @@ import type { Pool } from "./db.js";
 import type { VerifiedTransaction } from "./entitlements.js";
 import { wordsPerTopupHour } from "./stripe.js";
 
-/** One App Store top-up purchase is a pack of this many hours (60 kr), the same pack the card sells. */
+/** One App Store top-up purchase is a pack of this many hours (70 kr), the same pack the card sells. */
 export const APPLE_TOPUP_HOURS = 10;
 
 export type AppleTopupResult =

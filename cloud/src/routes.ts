@@ -46,6 +46,11 @@ export class Routes {
     }
   }
 
+  /** Provider of every route in the table, the default included. */
+  providers(): string[] {
+    return Object.values(this.table).map((r) => r.provider);
+  }
+
   /** True when any language has its own route, i.e. detecting the language is worth a call. */
   get hasLanguageRoutes(): boolean {
     return Object.keys(this.table).some((k) => k !== "default");

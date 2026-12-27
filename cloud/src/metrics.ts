@@ -146,6 +146,67 @@ export const httpMetrics: MiddlewareHandler = async (c, next) => {
 };
 
 const KNOWN_STATUSES = ["queued", "transcribing", "writing", "done", "failed", "cancelled"];
+const STORES = ["stripe", "apple"];
+
+/**
+ * Weekly launch counts, read at scrape time. Counts only: no label but `store`, nothing keyed by account, email or job id.
+ * "7d" is a rolling window ending at the scrape. A failed query logs a warning and leaves the gauge at its last value.
+ *
+ * Which table each count reads:
+ *   - accounts: `accounts` (created_at).
+ *   - active accounts, jobs, words: `usage_words`, one row per finished job, kept after the jobs row's content expires
+ *     and removed only with its account. NOT `jobs`, whose finished rows are a rolling window. A job counts when it reaches
+ *     `done` for an account (failed, cancelled and static-key jobs write no row).
+ *   - subscriptions: `subscriptions` (created_at), every row whatever its status, by `provider` (apple, stripe).
+ *   - top-ups: `topups` (created_at), every row including refunded ones.
+ */
+function registerCountGauges(pool: Pool): void {
+  const WINDOW = "now() - interval '7 days'";
+  const scalar = (name: string, help: string, sql: string) =>
+    new client.Gauge({
+      name,
+      help,
+      registers: [registry],
+      async collect() {
+        try {
+          const { rows } = await pool.query<{ n: string }>(sql);
+          this.set(Number(rows[0]?.n ?? 0));
+        } catch (e) {
+          log("warn", "metrics_db_error", { gauge: name, error: (e as Error).message });
+        }
+      },
+    });
+  const byStore = (name: string, help: string, where: string) =>
+    new client.Gauge({
+      name,
+      help,
+      labelNames: ["store"] as const,
+      registers: [registry],
+      async collect() {
+        try {
+          const { rows } = await pool.query<{ store: string; n: string }>(`SELECT provider AS store, count(*)::text AS n FROM subscriptions ${where} GROUP BY provider`);
+          this.reset();
+          for (const s of STORES) this.set({ store: s }, 0);
+          for (const r of rows) this.set({ store: r.store }, Number(r.n));
+        } catch (e) {
+          log("warn", "metrics_db_error", { gauge: name, error: (e as Error).message });
+        }
+      },
+    });
+  scalar("skjald_accounts_total", "Accounts that exist (reads accounts).", "SELECT count(*)::text AS n FROM accounts");
+  scalar("skjald_accounts_created_7d", "Accounts created in the last 7 days (reads accounts.created_at).", `SELECT count(*)::text AS n FROM accounts WHERE created_at >= ${WINDOW}`);
+  scalar(
+    "skjald_accounts_active_7d",
+    "Accounts with at least one finished job in the last 7 days (reads usage_words, not jobs).",
+    `SELECT count(DISTINCT account_id)::text AS n FROM usage_words WHERE counted_at >= ${WINDOW}`,
+  );
+  scalar("skjald_jobs_finished_7d", "Jobs finished (done) for an account in the last 7 days (reads usage_words, not jobs).", `SELECT count(*)::text AS n FROM usage_words WHERE counted_at >= ${WINDOW}`);
+  scalar("skjald_words_7d", "Words of those jobs (reads usage_words.words).", `SELECT COALESCE(sum(words), 0)::text AS n FROM usage_words WHERE counted_at >= ${WINDOW}`);
+  byStore("skjald_subscriptions_total", "Subscription rows ever created, by store (reads subscriptions.provider), whatever their status.", "");
+  byStore("skjald_subscriptions_created_7d", "Subscription rows created in the last 7 days, by store (reads subscriptions.created_at).", `WHERE created_at >= ${WINDOW}`);
+  scalar("skjald_topups_total", "Top-ups ever bought, refunded ones included (reads topups).", "SELECT count(*)::text AS n FROM topups");
+  scalar("skjald_topups_created_7d", "Top-ups bought in the last 7 days (reads topups.created_at).", `SELECT count(*)::text AS n FROM topups WHERE created_at >= ${WINDOW}`);
+}
 
 /**
  * Gauges that are read from the database or the disk at scrape time (`collect`), so they are
@@ -193,6 +254,7 @@ function registerScrapeTimeGauges(pool: Pool, dataDir: string, dailyCostLimitUsd
       }
     },
   });
+  registerCountGauges(pool);
   new client.Gauge({
     name: "skjald_daily_cost_limit_usd",
     help: "DAILY_COST_LIMIT_USD as configured, so alert rules need no hard-coded number.",
