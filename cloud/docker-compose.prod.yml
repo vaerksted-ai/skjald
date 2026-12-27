@@ -189,8 +189,8 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_TIERS: ${STRIPE_PRICE_TIERS:-}
-      # Off unless "true": checkout, top-up and the webhook sell and record nothing by card.
-      STRIPE_BILLING_LIVE: ${STRIPE_BILLING_LIVE:-false}
+      # Empty or unset is off: card checkout and top-up answer 503 and the webhook records nothing. Only a person sets it to true.
+      STRIPE_BILLING_LIVE: ${STRIPE_BILLING_LIVE:-}
       STRIPE_TERMS_URL: ${STRIPE_TERMS_URL:-https://skjald.app/terms}
       STRIPE_SUCCESS_URL: ${STRIPE_SUCCESS_URL:-https://skjald.vaerksted.ai/thanks.html}
       STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-https://skjald.vaerksted.ai/thanks.html?cancelled=1}

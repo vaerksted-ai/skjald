@@ -438,14 +438,35 @@ describe("card billing switched off", () => {
     expect(calls).toEqual([]);
   });
 
-  it("records nothing as paid from a signed webhook, and Stripe is told to retry", async () => {
+  it("records nothing from a signed webhook (a plan, a top-up, a refund, a dispute), writes no event row, and still answers 200", async () => {
     const id = await account("off2@example.com");
     const ev = event("customer.subscription.created", sub({ id: "sub_off", metadata: { account_id: id } }));
     const body = JSON.stringify(ev);
-    const r = await offApp().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
-    expect(r.status).toBe(503);
+    const post = (b: string, sig = sign(b)) => offApp().request("/v1/webhooks/stripe", { method: "POST", body: b, headers: { "stripe-signature": sig } });
+    const r = await post(body);
+    expect(r.status).toBe(200);
     expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'stripe:sub_off'")).rowCount).toBe(0);
     expect((await pool.query("SELECT 1 FROM stripe_events WHERE id = $1", [ev.id])).rowCount).toBe(0);
+    // A top-up payment and a full refund are ignored the same way.
+    const topup = JSON.stringify({ id: `evt_${randomUUID()}`, type: "checkout.session.completed", created: ++eventClock, data: { object: { id: "cs_off_topup", mode: "payment", payment_status: "paid", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, payment_intent: "pi_off" } } });
+    const refund = JSON.stringify({ id: `evt_${randomUUID()}`, type: "charge.refunded", created: ++eventClock, data: { object: { id: "ch_off", payment_intent: "pi_off", refunded: true } } });
+    expect([(await post(topup)).status, (await post(refund)).status]).toEqual([200, 200]);
+    expect((await pool.query("SELECT 1 FROM topups WHERE account_id = $1", [id])).rowCount).toBe(0);
+    expect((await pool.query("SELECT 1 FROM stripe_events WHERE id IN ($1, $2)", [JSON.parse(topup).id, JSON.parse(refund).id])).rowCount).toBe(0);
+    // The signature is still checked while billing is off.
+    expect((await post(body, sign(body, sec(NOW), "whsec_wrong"))).status).toBe(400);
+  });
+
+  it("an empty value counts as off, and the same signed event is recorded once the switch is on", async () => {
+    expect(loadConfig({ DATABASE_URL: "postgres://x", OPENROUTER_API_KEY: "x", API_KEYS: "skjald:k", STRIPE_BILLING_LIVE: "" }).STRIPE_BILLING_LIVE).toBe("false");
+    const id = await account("off3@example.com");
+    const body = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_off_then_on", metadata: { account_id: id } })));
+    const send = (app: ReturnType<typeof offApp>) => app.request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
+    expect((await send(offApp())).status).toBe(200);
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'stripe:sub_off_then_on'")).rowCount).toBe(0);
+    const on = createApp(pool, cfg, { stripe: fakeStripe, now: () => new Date(NOW) });
+    expect((await send(on)).status).toBe(200);
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'stripe:sub_off_then_on'")).rowCount).toBe(1);
   });
 
   it("defaults to off, so a deploy that does not name the switch sells nothing", () => {

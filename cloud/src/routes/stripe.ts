@@ -17,8 +17,6 @@ export function registerStripeWebhookRoute(app: App, ctx: Ctx): void {
   app.post("/v1/webhooks/stripe", async (c) => {
     const secret = ctx.cfg.STRIPE_WEBHOOK_SECRET;
     if (!secret) return c.json({ error: "Stripe is not configured on this server" }, 503);
-    // Billing is off: nothing is recorded as paid. 503, not 200, so Stripe keeps retrying the event until billing is switched on.
-    if (ctx.cfg.STRIPE_BILLING_LIVE !== "true") return c.json({ error: "Card billing is not switched on" }, 503);
     const raw = await c.req.text();
     if (!verifySignature(raw, c.req.header("stripe-signature"), secret, ctx.now().getTime())) return c.json({ error: "Invalid signature" }, 400);
     let event: StripeEvent;
@@ -26,6 +24,12 @@ export function registerStripeWebhookRoute(app: App, ctx: Ctx): void {
       event = JSON.parse(raw) as StripeEvent;
     } catch {
       return c.json({ error: "Invalid body" }, 400);
+    }
+    // Billing is off: a verified event is logged and acknowledged, and nothing is written (no subscription, top-up, refund or dispute, and no
+    // stripe_events row, so the event can be replayed from the Stripe Dashboard once billing is on).
+    if (ctx.cfg.STRIPE_BILLING_LIVE !== "true") {
+      log("info", "stripe_event_ignored_billing_off", { type: event.type, id: event.id });
+      return c.json({ ok: true }, 200);
     }
     try {
       const outcome = await applyEvent(ctx.pool, ctx.cfg, event);

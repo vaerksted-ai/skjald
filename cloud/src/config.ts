@@ -66,10 +66,10 @@ const Env = z.object({
   STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_39_monthly":"cloud39","skjald_cloud_59_monthly":"cloud59","skjald_cloud_79_monthly":"cloud79","skjald_cloud_149_monthly":"cloudunlimited"}')),
   // The lookup key of the one-time Stripe price of ONE extra Cloud hour (a top-up). The price itself, tax behaviour included, lives in Stripe.
   STRIPE_TOPUP_LOOKUP_KEY: z.string().default("skjald_cloud_topup_hour"),
-  // The switch for card billing. "false" (the default): checkout and top-up answer 503 and the webhook is refused (503, so Stripe retries
-  // it), so nothing is sold or recorded as paid by card. Turn it on once the live prices, the terms URL in the Stripe Dashboard and the
-  // consent step have been checked with a real test purchase.
-  STRIPE_BILLING_LIVE: z.enum(["true", "false"]).default("false"),
+  // The switch for card billing. Unset, empty or "false" is off: checkout and top-up answer 503, and the webhook checks the signature, logs
+  // and answers 200 without writing anything (not even to stripe_events, so those events can be replayed once it is on). Turn it on only
+  // after the terms URL is set in the Stripe Dashboard and the card test purchase has passed (a person's call).
+  STRIPE_BILLING_LIVE: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["true", "false"]).default("false")),
   // The page the consent box at checkout links to. Stripe also needs the same URL under Dashboard > Settings > Public details (terms of service).
   STRIPE_TERMS_URL: z.string().default("https://skjald.app/terms"),
   // Where Stripe sends the person after paying, or backing out. The app notices by asking /v1/me.
