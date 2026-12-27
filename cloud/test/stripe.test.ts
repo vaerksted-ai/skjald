@@ -238,9 +238,9 @@ describe("the routes", () => {
     noPrice.clear();
   });
 
-  it("sells Cloud 29, 39, 59, 79 and Cloud Unlimited by card: checkout takes the tier, and the paid subscription gives 36,000, 54,000, 81,000, 126,000 and 270,000 words (30 hours)", async () => {
+  it("sells Cloud 29, 39, 59, 79 and Cloud Unlimited by card: checkout takes the tier, and the paid subscription gives 36,000, 54,000, 81,000, 126,000 and 540,000 words (60 hours)", async () => {
     const { standing } = await import("../src/tiers.js");
-    for (const [tier, key, words] of [["cloud29", "skjald_cloud_29_monthly", 36000], ["cloud39", "skjald_cloud_39_monthly", 54000], ["cloud59", "skjald_cloud_59_monthly", 81000], ["cloud79", "skjald_cloud_79_monthly", 126000], ["cloudunlimited", "skjald_cloud_149_monthly", 270000]] as const) {
+    for (const [tier, key, words] of [["cloud29", "skjald_cloud_29_monthly", 36000], ["cloud39", "skjald_cloud_39_monthly", 54000], ["cloud59", "skjald_cloud_59_monthly", 81000], ["cloud79", "skjald_cloud_79_monthly", 126000], ["cloudunlimited", "skjald_cloud_149_monthly", 540000]] as const) {
       calls.length = 0;
       const { id, token } = await signedIn(`${tier}@example.com`);
       const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier }) });
