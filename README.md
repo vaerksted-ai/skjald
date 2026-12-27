@@ -71,7 +71,7 @@ While there are many meeting transcription tools available, this solution stands
 ## Plans
 
 - **iPhone and iPad, Free:** On the device, with no meeting limit and no account. Speed and quality depend on your iPhone. Best on 6 GB of memory or more. Cloud is there when your phone is slow.
-- **Cloud trial:** 3 hours of Cloud processing, once.
+- **Cloud trial:** 3 hours of Cloud processing, once, for accounts signed in with Apple.
 - **Cloud 39:** 39 kr a month incl. VAT, 6 hours of Cloud processing a month.
 - **Cloud 79:** 79 kr a month incl. VAT, 14 hours of Cloud processing a month.
 - **Cloud Unlimited:** 149 kr a month incl. VAT, unlimited Cloud processing under fair use.
