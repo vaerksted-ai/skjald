@@ -545,6 +545,25 @@ mod tests {
         assert!(!inside_roots(root.path(), &[root.path().to_path_buf()]));
     }
 
+    #[tokio::test]
+    async fn the_corrected_word_count_follows_the_corrections() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        assert_eq!(crate::dictionary::corrected_word_count(&pool, "m1").await, 0);
+        // "Hi Bergman" -> "Hi Bergmann": one word.
+        edit_transcript_line(&pool, "m1", "l1", Some("Hi Bergmann"), None, LearnWords::Never).await.unwrap();
+        assert_eq!(crate::dictionary::corrected_word_count(&pool, "m1").await, 1);
+        // A speaker-only correction counts nothing, and another line adds its own words.
+        edit_transcript_line(&pool, "m1", "l0", None, Some("sp2"), LearnWords::Never).await.unwrap();
+        assert_eq!(crate::dictionary::corrected_word_count(&pool, "m1").await, 1);
+        edit_transcript_line(&pool, "m1", "l2", Some("Let us begin"), None, LearnWords::Never).await.unwrap();
+        assert_eq!(crate::dictionary::corrected_word_count(&pool, "m1").await, 2);
+        assert_eq!(crate::sessions::get_session(&pool, "m1").await.unwrap().corrected_words, 2);
+        // Putting a line back to what was heard takes it out of the count.
+        edit_transcript_line(&pool, "m1", "l1", Some("Hi Bergman"), None, LearnWords::Never).await.unwrap();
+        assert_eq!(crate::dictionary::corrected_word_count(&pool, "m1").await, 1);
+    }
+
     #[test]
     fn learn_policy_follows_the_argument_then_the_preference() {
         assert_eq!(LearnWords::from_option(Some(true), || false), LearnWords::Always);

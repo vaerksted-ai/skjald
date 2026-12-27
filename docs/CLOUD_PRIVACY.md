@@ -137,7 +137,7 @@ All answers below are **pending legal sign-off**; none is decided here.
   deleted after transcription) do not allow today. It needs its own privacy decisions first (what syncs,
   encryption, retention, conflicts, consent wording, the App Store label) before any code.
 - Deleting an account revokes the Sign in with Apple grant only when the four env vars are set and the account signed in with a build that sends the authorization code; otherwise the link stays (the person can remove it in Apple ID settings). Built but unverified against real Apple.
-- Account deletion deletes the word count too. Skjald Cloud has no free trial (`TRIAL_WORDS` is 0 in production), so re-creating an account gives no free words; a plan is needed to use Cloud.
+- Account deletion deletes the word count too, with one exception once the 3 hour trial is switched on (`TRIAL_WORDS` empty; it is 0 in production until then): the trial is once per Sign in with Apple account, so deleting an account that used trial words keeps a one-way hash of the Apple id and the trial words used (table `trial_spent`, nothing else). Until the trial is on, re-creating an account gives no free words. The privacy copy needs this line before the trial goes live.
 - The Danish site pages (`site/da/`) were not updated with the account text.
 - **Sync is designed, not built, and not approved.** The proposed service contract is
   `cloud/docs/contract-v4-sync.md`, the client design is `docs/SYNC_DESIGN.md`, and the questions for counsel

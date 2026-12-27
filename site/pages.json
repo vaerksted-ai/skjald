@@ -254,6 +254,21 @@
       "lastmod": "2026-12-21"
     },
     {
+      "path": "/terms",
+      "lang": "en",
+      "type": "terms",
+      "source": "static",
+      "title": "Skjald Terms",
+      "description": "The terms for Skjald Cloud plans bought by card.",
+      "target_term": "none",
+      "status": "review",
+      "native_review": "",
+      "claims_checked": false,
+      "related": [],
+      "featured": false,
+      "lastmod": "2026-12-27"
+    },
+    {
       "path": "/support",
       "lang": "en",
       "type": "support",

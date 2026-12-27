@@ -19,6 +19,8 @@ enum AppleCalendarPreferences {
     static let enabledKey = "skjald.apple_calendar_enabled"
     static let overridesKey = "skjald.apple_calendar_overrides"
     static let calendarOffDismissedKey = "skjald.home.calendarOffDismissed"
+    /// "Not now" on the weak-phone Cloud trial card; the card never returns on this device.
+    static let trialCardDismissedKey = "skjald.home.trialCardDismissed"
 
     /// Whether Skjald uses the device's calendars (a preference; the permission itself is iOS's).
     static var enabled: Bool {
