@@ -329,6 +329,25 @@ enum PlanLogic {
         return minutes > Double(PlanConfig.suggestMinMinutes) || ramMib < PlanConfig.suggestBelowRamMib
     }
 
+    /// Whether Home shows the weak-phone Cloud trial card: the phone has less memory than `PlanConfig.suggestBelowRamMib`, there
+    /// is no Cloud plan, nobody is signed in yet (a signed-in account either has its trial running or has used it, and Sign in
+    /// with Apple is how the trial starts), and the person has not said Not now. Never a gate, and not shown while the
+    /// answer is unknown (`hasPlan` or `signedIn` nil).
+    static func offersTrialCard(ramMib: UInt64, hasPlan: Bool?, signedIn: Bool?, dismissed: Bool) -> Bool {
+        guard PlanConfig.trialCardOn, !dismissed, ramMib < PlanConfig.suggestBelowRamMib else { return false }
+        return hasPlan == false && signedIn == false
+    }
+
+    /// What the trial card says. The title and body are the Skjald PM's wording (26 Dec 2026); the terms line is the trial's
+    /// own terms and carries no price.
+    static func trialCardTitle(device: String) -> String { "Skjald runs on this \(device == "phone" ? "iPhone" : device)." }
+    static func trialCardBody(device: String) -> String {
+        "Phones with less memory can be slower. If it feels slow, try Skjald Cloud free for \(PlanConfig.trialHours) hours. Only meetings you send to Cloud leave the \(device)."
+    }
+    static let trialCardTerms = "\(PlanConfig.trialHours) hours, once per Apple account. No webhooks or integrations."
+    /// After Sign in with Apple, when the account has no trial words: it used them, or the trial is not on yet.
+    static let trialUnavailableNotice = "This Apple account has no free Cloud hours left. Skjald still works on this phone."
+
     /// What the offer card says about what leaves. A meeting with a transcript sends the text (`POST /v1/outcomes`)
     /// and keeps the audio; one without a transcript uploads the audio.
     static func offerBody(hasTranscript: Bool, device: String) -> String {

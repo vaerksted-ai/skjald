@@ -28,6 +28,14 @@ enum PlanConfig {
     /// on 10 Dec 2026: first run offers only "On this phone". Selling the plans on the sheet does not turn this on.
     static let cloudPlansForSale = false
 
+    /// Whether Home offers the 3 hour Cloud trial on a phone with little memory (`PlanLogic.offersTrialCard`). The trial itself
+    /// is the service's (`trial` tier, 27,000 words, once per Sign in with Apple account) and is off there until `TRIAL_WORDS`
+    /// is set empty, so ship a build with this on only once that is done. Off: no card.
+    static let trialCardOn = true
+
+    /// The trial's length as the card says it, in hours (27,000 words at `wordsPerAudioMinute`).
+    static let trialHours = 3
+
     /// How many words one minute of audio counts as, the same number the service uses for its tiers
     /// (`WORDS_PER_AUDIO_MINUTE` in cloud/). Hours left are the words left divided by this and by 60.
     // TODO(product): confirm 150 with the service owner; if the service changes it, change it here too.

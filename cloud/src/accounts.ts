@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import { hashToken, newToken } from "./auth.js";
+import { appleSubHash } from "./tiers.js";
 import type { AppleIdentity } from "./appleSignIn.js";
 import type { GoogleIdentity } from "./googleSignIn.js";
 
@@ -107,6 +108,16 @@ export async function getAppleRefreshToken(pool: Pool, accountId: string): Promi
 }
 
 export async function deleteAccount(pool: Pool, cfg: Config, accountId: string): Promise<void> {
+  // The trial is once per Apple account: deleting the account does not give it back, so keep the trial words used under a hash of the Apple id.
+  const apple = (await pool.query<{ apple_sub: string | null }>("SELECT apple_sub FROM accounts WHERE id = $1", [accountId])).rows[0]?.apple_sub;
+  if (apple) {
+    await pool.query(
+      `INSERT INTO trial_spent (apple_sub_hash, words)
+       SELECT $2::text, sum(words) FROM usage_words WHERE account_id = $1 AND on_trial HAVING sum(words) > 0
+       ON CONFLICT (apple_sub_hash) DO UPDATE SET words = trial_spent.words + EXCLUDED.words`,
+      [accountId, appleSubHash(apple)],
+    );
+  }
   const { rows } = await pool.query<{ id: string }>("SELECT id FROM jobs WHERE account_id = $1", [accountId]);
   for (const r of rows) await rm(path.join(cfg.DATA_DIR, r.id), { recursive: true, force: true });
   await pool.query("DELETE FROM rate_events WHERE key LIKE $1", [`%:${accountId}`]);
