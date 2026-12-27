@@ -189,6 +189,23 @@ impl CalendarEventLink {
         Ok(())
     }
 
+    /// How many other people the linked event lists, or 0 when there is no event or no list. Counts
+    /// every stored entry, including one erasure scrubbed: that person was still invited, and a
+    /// count that is too low would fold a real voice away.
+    pub async fn invitee_count(pool: &SqlitePool, meeting_id: &str) -> usize {
+        let row: Option<(Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT calendar_event_id, calendar_attendees FROM meetings WHERE id = ?")
+                .bind(meeting_id)
+                .fetch_optional(pool)
+                .await
+                .ok()
+                .flatten();
+        match row {
+            Some((Some(_), Some(attendees))) => serde_json::from_str::<Vec<String>>(&attendees).map(|v| v.len()).unwrap_or(0),
+            _ => 0,
+        }
+    }
+
     /// The event a session was recorded for, if it was started from one.
     pub async fn load(pool: &SqlitePool, meeting_id: &str) -> Result<Option<Self>, SqlxError> {
         let row: Option<(Option<String>, Option<String>, Option<String>)> =
@@ -386,6 +403,21 @@ mod tests {
         link.store(&pool, "m1").await.unwrap();
         assert_eq!(CalendarEventLink::load(&pool, "m1").await.unwrap(), Some(link));
         assert_eq!(CalendarEventLink::load(&pool, "missing").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn the_invitee_count_is_zero_without_an_event_or_a_list_and_counts_a_scrubbed_name() {
+        let pool = test_pool().await;
+        meeting(&pool).await;
+        assert_eq!(CalendarEventLink::invitee_count(&pool, "m1").await, 0, "no event");
+        CalendarEventLink::parse("evt-1", "apple").unwrap().store(&pool, "m1").await.unwrap();
+        assert_eq!(CalendarEventLink::invitee_count(&pool, "m1").await, 0, "an event with no list");
+        CalendarEventLink::parse("evt-1", "apple").unwrap().with_attendees(&["Mette", "Jonas"]).store(&pool, "m1").await.unwrap();
+        assert_eq!(CalendarEventLink::invitee_count(&pool, "m1").await, 2);
+        let scrubbed = format!("Jonas {}", crate::markers::MARKER);
+        CalendarEventLink::parse("evt-1", "apple").unwrap().with_attendees(&["Mette", scrubbed.as_str()]).store(&pool, "m1").await.unwrap();
+        assert_eq!(CalendarEventLink::invitee_count(&pool, "m1").await, 2, "an erased name was still invited");
+        assert_eq!(CalendarEventLink::invitee_count(&pool, "missing").await, 0);
     }
 
     #[test]

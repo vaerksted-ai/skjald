@@ -167,7 +167,8 @@ check(!PlanLogic.isEntitlementConflict("Failed(message: \"Skjald Cloud could not
 if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     let data = try! Data(contentsOf: URL(fileURLWithPath: dir + "/Skjald.storekit"))
     let config = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
-    check((config["products"] as? [Any])?.isEmpty ?? true, "no one-time products")
+    let oneTime = (config["products"] as? [[String: Any]]) ?? []
+    check(oneTime.map { $0["productID"] as? String } == [PlanConfig.topupProductID] && oneTime.first?["type"] as? String == "Consumable", "the only one-time product is the consumable top-up")
     let groups = config["subscriptionGroups"] as! [[String: Any]]
     check(groups.count == 1, "one subscription group, so Cloud 29 and Cloud 59 replace each other")
     let subs = groups.flatMap { $0["subscriptions"] as! [[String: Any]] }
@@ -203,7 +204,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for rel in ["/../cloud/.env.example", "/../cloud/deploy/.env.prod.example"] {
         if let text = try? String(contentsOfFile: dir + rel) {
             // The older three stay mapped so existing rows resolve; the two new ones are the plans the app sells.
-            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud29\"") && text.contains("\"3006\":\"cloud59\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud29 and 3006 to cloud59, and keeps the older ones")
+            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud39\"") && text.contains("\"3006\":\"cloud79\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud39 and 3006 to cloud79, and keeps the older ones")
         }
     }
 }

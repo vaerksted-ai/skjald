@@ -17,6 +17,12 @@ func expectClose(_ actual: Double, _ expected: Double, _ what: String, tolerance
     }
 }
 
+// The meeting target during the room check
+expect(StartTargetLifetime.isFresh(age: 119, armed: false), true, "a target 2 minutes old minus a second is kept")
+expect(StartTargetLifetime.isFresh(age: 121, armed: false), false, "an idle target older than 2 minutes is dropped")
+expect(StartTargetLifetime.isFresh(age: 180, armed: true), true, "a target is held through a 3 minute mic check")
+expect(StartTargetLifetime.isFresh(age: 3600, armed: true), true, "an armed check holds the target however long it runs")
+
 // Clock
 expect(RecordingClock.format(0), "00:00", "zero")
 expect(RecordingClock.format(761.9), "12:41", "minutes")

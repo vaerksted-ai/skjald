@@ -191,7 +191,7 @@ pub async fn apply(
                 })
                 .collect();
             let compared = enrolled.iter().filter(|s| s.voiceprint.is_some()).count();
-            note_cloud_run(super::jobs::expected_speaker_count(pool, meeting_id).await, &stats, &best, compared);
+            note_cloud_run(super::jobs::speaker_count_for_job(pool, meeting_id).await, &stats, &best, compared);
         }
 
         let matches: HashMap<String, (&Speaker, f32)> = order

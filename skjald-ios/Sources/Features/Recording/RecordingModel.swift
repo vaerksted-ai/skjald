@@ -39,19 +39,28 @@ final class RecordingCore {
 
 /// `RecordingTarget` (the calendar event a Record tap is for) is defined with Home's hand-offs
 /// (Features/Home/HomeHandoffs.swift); `NextRecordingTarget.set` forwards into this holder. A target
-/// older than two minutes is dropped: a Record that never started must not title a later take.
+/// older than two minutes is dropped: a Record that never started must not title a later take. While the
+/// room check is armed the target is held instead (the check can run for minutes before Start), and the
+/// two minutes begin again when the check ends without a take.
 enum RecordingStartTarget {
-    static let ttl: TimeInterval = 2 * 60
+    static let ttl: TimeInterval = StartTargetLifetime.ttl
     private static var pending: (target: RecordingTarget, at: Date)?
 
     static func set(_ target: RecordingTarget?, now: Date = Date()) {
         pending = target.map { ($0, now) }
     }
 
-    static func take(now: Date = Date()) -> RecordingTarget? {
+    /// `armed`: the take starts from the room check, so the target does not expire on the way.
+    static func take(now: Date = Date(), armed: Bool = false) -> RecordingTarget? {
         defer { pending = nil }
-        guard let held = pending, now.timeIntervalSince(held.at) <= ttl else { return nil }
+        guard let held = pending, StartTargetLifetime.isFresh(age: now.timeIntervalSince(held.at), armed: armed) else { return nil }
         return held.target
+    }
+
+    /// The room check ended without a take: the target keeps its two minutes from now.
+    static func restartLifetime(now: Date = Date()) {
+        guard let held = pending else { return }
+        pending = (held.target, now)
     }
 }
 
@@ -272,6 +281,7 @@ final class RecordingModel: ObservableObject {
         capture.onInterruption = nil
         micPeak = 0
         phase = .idle
+        RecordingStartTarget.restartLifetime()
     }
 
     /// A call during the check: the meter goes still with the microphone and comes back afterwards.
@@ -301,7 +311,7 @@ final class RecordingModel: ObservableObject {
             return
         }
         meetingsLeftLine = PlanCopy.meetingsLeftLine(gate.afterThisMeeting)
-        let target = RecordingStartTarget.take()
+        let target = RecordingStartTarget.take(armed: true)
         let title = target?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? Self.defaultTitle()
         attendees = target?.attendees ?? []
         eventTitle = target?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty

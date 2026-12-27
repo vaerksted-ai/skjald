@@ -97,7 +97,17 @@ fn line(path: &str, text: &str) {
     crate::diag::note("speakers", &message);
 }
 
-/// One run of on-device clustering: `asked` is the count the clustering was given (`-1` or less is Auto), `found` what
+/// The count a device run was held to, for the log: the person's number, else (Auto) the calendar-invitee cap the sliver
+/// step folds down to, else `-1` (Auto). Same rule as the Cloud job's `speakerCount`, so both paths read one number.
+pub fn device_asked(num_clusters: i32, speaker_cap: Option<usize>) -> i32 {
+    if num_clusters > 0 {
+        num_clusters
+    } else {
+        speaker_cap.and_then(|c| i32::try_from(c).ok()).unwrap_or(-1)
+    }
+}
+
+/// One run of on-device clustering: `asked` is the count the run was held to (see [`device_asked`]; `-1` or less is Auto), `found` what
 /// the clustering returned, `merged_voices` how many voices were left after merging look-alikes, and `kept` what was
 /// left after folding slivers.
 pub fn note_device_run(asked: i32, found: &VoiceStats, merged_voices: usize, kept: &VoiceStats) {
@@ -211,6 +221,14 @@ mod tests {
         assert_eq!(asked_text(Some(-1)), "auto");
         assert_eq!(asked_text(Some(0)), "auto");
         assert_eq!(asked_text(Some(4)), "4");
+    }
+
+    #[test]
+    fn device_asked_is_the_persons_number_else_the_invitee_cap_else_auto() {
+        assert_eq!(device_asked(4, None), 4);
+        assert_eq!(device_asked(-1, Some(3)), 3, "Auto with a two-invitee event: the cap the run folds to");
+        assert_eq!(device_asked(-1, None), -1);
+        assert_eq!(asked_text(Some(device_asked(-1, None) as i64)), "auto");
     }
 
     #[test]

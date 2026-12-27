@@ -12,10 +12,10 @@ use super::voiceprint;
 // The pure rules (matching a voice, merging over-segmented clusters, assigning lines, naming new
 // voices) moved to skjald-core, where the native app shares them.
 pub use skjald_core::engines::diarization::{
-    absorb_sliver_clusters, assign_speakers_to_transcripts, clustering_num_clusters, find_best_voice_match,
-    label_and_persist_clusters, merge_similar_clusters, INTRA_MEETING_MERGE_THRESHOLD,
+    absorb_sliver_clusters_capped, assign_speakers_to_transcripts, clustering_num_clusters, find_best_voice_match,
+    label_and_persist_clusters, merge_similar_clusters, speaker_cap_from_invitees, INTRA_MEETING_MERGE_THRESHOLD, MAX_SPEAKERS,
 };
-use skjald_core::engines::speaker_numbers::{note_device_run, VoiceStats};
+use skjald_core::engines::speaker_numbers::{device_asked, note_device_run, VoiceStats};
 use crate::database::models::Transcript;
 use crate::database::repositories::meeting::MeetingsRepository;
 use crate::database::repositories::speaker::{SpeakersRepository, ME_SPEAKER_ID};
@@ -430,6 +430,7 @@ async fn run_offline_clustering(
     embed_model_path: &Path,
     meeting_id: &str,
     num_clusters: i32,
+    speaker_cap: Option<usize>,
 ) -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
     let seg_model_path_str = seg_model_path.to_string_lossy().into_owned();
     let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
@@ -534,9 +535,9 @@ async fn run_offline_clustering(
                 .len();
             // Noise (a cough, a few mis-clustered syllables) is not a participant: fold slivers into the
             // nearest real speaker, as the native app does.
-            let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
+            let (segments, cluster_embeddings) = absorb_sliver_clusters_capped(segments, cluster_embeddings, speaker_cap.unwrap_or(MAX_SPEAKERS));
             let kept = VoiceStats::of_clusters(&segments, &cluster_embeddings);
-            note_device_run(num_clusters, &found, merged_voices, &kept);
+            note_device_run(device_asked(num_clusters, speaker_cap), &found, merged_voices, &kept);
 
             Ok((segments, cluster_embeddings))
         },
@@ -594,6 +595,13 @@ async fn run_diarization_inner<R: Runtime>(
     // The online path splits the call on its own and labels the local person "Me" separately, so the
     // call can hold at most one fewer voice than the number chosen for the room.
     let call_num_clusters = if num_clusters > 0 { (num_clusters - 1).max(1) } else { -1 };
+    // With no number from the person, the linked calendar event's invitees (plus the person) cap
+    // the voices kept. A cap, not a target: the extra least-spoken voices fold into the others.
+    let speaker_cap = speaker_cap_from_invitees(
+        meeting.expected_speaker_count,
+        skjald_core::database::repositories::recording_extras::CalendarEventLink::invitee_count(pool, meeting_id).await,
+    );
+    let call_speaker_cap = speaker_cap.map(|c| c.saturating_sub(1).max(1));
 
     let (seg_model_path, embed_model_path) = ensure_diarization_models(app, meeting_id).await?;
 
@@ -655,6 +663,7 @@ async fn run_diarization_inner<R: Runtime>(
             &embed_model_path,
             meeting_id,
             call_num_clusters,
+            call_speaker_cap,
         )
         .await
         {
@@ -725,6 +734,7 @@ async fn run_diarization_inner<R: Runtime>(
             &embed_model_path,
             meeting_id,
             num_clusters,
+            speaker_cap,
         )
         .await?;
 
