@@ -175,7 +175,7 @@ Usage is counted in **words** ([docs/contract-v3.md](docs/contract-v3.md)). An a
 | Variable | Default | |
 |---|---|---|
 | `APPLE_PRODUCT_TIERS` | `{}` | JSON `{"<product id>":"personal"}`: which tier a product buys. A product not listed is refused. |
-| `TRIAL_WORDS` | the `trial` tier (10,000) | Size of the one-off trial. **Internal testers: `TRIAL_WORDS=1000000` gives a long trial.** |
+| `TRIAL_WORDS` | the `trial` tier (27,000 words, 3 hours) | Size of the one-off trial, once per Sign in with Apple account; email-code and Google accounts get none. When set, it applies to every account. **Internal testers: `TRIAL_WORDS=1000000` gives a long trial.** |
 | `WORDS_PER_AUDIO_MINUTE` | `150` | The estimate reserved at submit. |
 
 (`TRIAL_SECONDS` and `PLAN_SECONDS_PER_PERIOD` are gone. The Apple variables of v2 are unchanged: `APPLE_ROOT_CERTS_DIR`, `APPLE_BUNDLE_ID`, `APPLE_APP_ID`, `APPLE_ALLOW_SANDBOX`, `APPLE_ONLINE_CHECKS`; `APPLE_PRODUCT_IDS` is replaced by `APPLE_PRODUCT_TIERS`.)

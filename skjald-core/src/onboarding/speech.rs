@@ -779,6 +779,9 @@ mod tests {
 
     #[test]
     fn missing_models_are_reported_missing() {
+        // Lists every catalogue model, `tiny-q5_1` included, so it must not run while a download test has that
+        // model registered ("downloading" is reported whatever is on disk).
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         let models = list_whisper_models(dir.path());
         assert!(models.len() >= 12);

@@ -108,8 +108,8 @@ services:
       DEV_LOGIN_EMAILS: ${DEV_LOGIN_EMAILS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Skjald <skjald@vaerksted.ai>}
-      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes).
-      TRIAL_WORDS: ${TRIAL_WORDS:-0}
+      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes); set it to empty to use the trial tier (3 hours, Sign in with Apple accounts only).
+      TRIAL_WORDS: ${TRIAL_WORDS-0}
       WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
       # Speaker separation (CPU heavy; see DEPLOY.md). The diarizer works in DIARIZE_WINDOW_SECONDS (1200) windows, so memory follows the
       # window, not the recording. Measured on linux, one thread: 36 minutes 1.1 GB, 2 hours 1.2 GB, about 0.12 s of CPU per audio second.
@@ -194,6 +194,9 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_TIERS: ${STRIPE_PRICE_TIERS:-}
+      # Empty or unset is off: card checkout and top-up answer 503 and the webhook records nothing. Only a person sets it to true.
+      STRIPE_BILLING_LIVE: ${STRIPE_BILLING_LIVE:-}
+      STRIPE_TERMS_URL: ${STRIPE_TERMS_URL:-https://skjald.app/terms}
       STRIPE_SUCCESS_URL: ${STRIPE_SUCCESS_URL:-https://skjald.vaerksted.ai/thanks.html}
       STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-https://skjald.vaerksted.ai/thanks.html?cancelled=1}
       # Numeric app id (App Store Connect -> App Information -> Apple ID). Required for PRODUCTION

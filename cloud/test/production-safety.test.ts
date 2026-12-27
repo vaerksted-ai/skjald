@@ -11,8 +11,10 @@ const good = {
   TRANSCRIBE_ROUTES: JSON.stringify({ default: { provider: "azure-speech", model: "mai", baseUrl: "https://r.cognitiveservices.azure.com", apiKeyEnv: "AZ" } }),
   AZ: "key",
 };
+// loadConfig itself throws on the default salt when NODE_ENV is exactly "production" (config-production.test.ts). Load with the env
+// as development here and put the real NODE_ENV back, so these tests reach assertProductionSafe's own salt, spelling and EU checks.
 const check = (env: Record<string, string>) => {
-  const cfg = loadConfig(env);
+  const cfg = { ...loadConfig({ ...env, NODE_ENV: "development" }), NODE_ENV: env.NODE_ENV };
   return assertProductionSafe(cfg, new Routes(cfg, env).providers());
 };
 
