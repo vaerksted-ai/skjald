@@ -86,7 +86,7 @@ check(PlanCopy.continueLine(.cloud39, price: nil, signedIn: false, language: .en
 check(PlanCopy.sheetPoints(language: .en).count == 3 && PlanCopy.sheetPoints(language: .en)[1].contains("24 hours"), "the ruled points take the retention from the config")
 check(PlanCopy.cancelLine(language: .en).contains("](" + PlanConfig.subscriptionsURL + ")") && PlanConfig.subscriptionsURL == "https://apps.apple.com/account/subscriptions", "the cancel line links to the App Store's subscription settings")
 check(PlanCopy.disclosure(language: .en).count == 3 && PlanCopy.disclosure(language: .da).count == 3 && PlanCopy.disclosure(language: .sv).count == 3, "the auto-renewal disclosure, in each language")
-check(PlanConfig.hours(for: .cloud39) == 4 && PlanConfig.hours(for: .cloud79) == 9 && PlanConfig.wordsPerAudioMinute == 150, "hours from the service tiers: 36 000 and 81 000 words at 150 a minute")
+check(PlanConfig.hours(for: .cloud39) == 6 && PlanConfig.hours(for: .cloud79) == 14 && PlanConfig.wordsPerAudioMinute == 150, "hours from the service tiers: 54 000 and 126 000 words at 150 a minute")
 check(PlanConfig.hours(for: .cloud39) * 60 * PlanConfig.wordsPerAudioMinute == 54_000 && PlanConfig.hours(for: .cloud79) * 60 * PlanConfig.wordsPerAudioMinute == 126_000, "the hours are exactly the words the service grants")
 check(PlanConfig.retentionHours == 24 && PlanConfig.suggestMinMinutes == 45, "retention and suggestion threshold")
 // Never the words free, trial or meetings left on the sheet, in any language, and every placeholder is filled
