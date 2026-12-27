@@ -147,6 +147,16 @@ check(PlanLogic.offersCloud(mode: "ask", answered: false, minutes: 74, ramMib: g
 check(!PlanLogic.offersCloud(mode: "ask", answered: false, minutes: 45, ramMib: gb8), "exactly the threshold is not longer")
 check(PlanLogic.offersCloud(mode: "ask", answered: false, minutes: 10, ramMib: gb4), "short meeting on a small phone")
 check(!PlanLogic.offersCloud(mode: "ask", answered: true, minutes: 74, ramMib: gb4), "already answered")
+let gb6: UInt64 = 6 * 1024, gb7: UInt64 = 7 * 1024
+check(PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: false, dismissed: false), "trial card: weak phone, no plan, signed out, not dismissed")
+check(!PlanLogic.offersTrialCard(ramMib: gb7, hasPlan: false, signedIn: false, dismissed: false), "trial card: exactly 7 GiB is not weak")
+check(!PlanLogic.offersTrialCard(ramMib: gb8, hasPlan: false, signedIn: false, dismissed: false), "trial card: strong phone")
+check(!PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: true, signedIn: false, dismissed: false), "trial card: has a Cloud plan")
+check(!PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: true, dismissed: false), "trial card: signed in, trial running or used")
+check(!PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: false, dismissed: true), "trial card: Not now is for good")
+check(!PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: nil, signedIn: false, dismissed: false) && !PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: nil, dismissed: false), "trial card: nothing while the account is unknown")
+check(PlanLogic.trialCardBody(device: "phone").contains("3 hours") && PlanLogic.trialCardTerms.contains("once per Apple account") && PlanLogic.trialCardTerms.contains("No webhooks or integrations"), "trial card says the terms")
+check(!PlanLogic.trialCardBody(device: "phone").contains("kr") && !PlanLogic.trialCardTerms.contains("kr"), "trial card names no price")
 check(!PlanLogic.offersCloud(mode: "device", answered: false, minutes: 74, ramMib: gb4) && !PlanLogic.offersCloud(mode: "cloud", answered: false, minutes: 74, ramMib: gb4), "only Ask each time asks")
 check(PlanLogic.offerBody(hasTranscript: true, device: "phone").contains("transcript is sent") && PlanLogic.offerBody(hasTranscript: true, device: "phone").contains("audio stays on this phone"), "a transcript goes up, not the audio")
 check(PlanLogic.offerBody(hasTranscript: false, device: "iPad").contains("audio is uploaded") && PlanLogic.offerBody(hasTranscript: false, device: "iPad").contains("24 hours"), "a take with no transcript uploads audio")
@@ -208,7 +218,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for rel in ["/../cloud/.env.example", "/../cloud/deploy/.env.prod.example"] {
         if let text = try? String(contentsOfFile: dir + rel) {
             // The older three stay mapped so existing rows resolve; the two new ones are the plans the app sells.
-            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud29\"") && text.contains("\"3006\":\"cloud59\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud29 and 3006 to cloud59, and keeps the older ones")
+            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3005\":\"cloud39\"") && text.contains("\"3006\":\"cloud79\"") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3005 to cloud39 and 3006 to cloud79, and keeps the older ones")
         }
     }
 }

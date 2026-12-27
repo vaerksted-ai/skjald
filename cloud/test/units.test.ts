@@ -186,7 +186,7 @@ describe("time and cost rules", () => {
 
 import { devAllows } from "../src/mailer.js";
 describe("devAllows", () => {
-  const cfg = (o: Record<string, string>) => loadConfig({ DATABASE_URL: "x", OPENROUTER_API_KEY: "k", API_KEYS: "a:b", ...o });
+  const cfg = (o: Record<string, string>) => loadConfig({ DATABASE_URL: "x", OPENROUTER_API_KEY: "k", API_KEYS: "a:b", IP_HASH_SALT: "test-salt", ...o });
   it("is open to anyone only on a developer's own machine", () => {
     expect(devAllows(cfg({ DEV_LOGIN: "1", NODE_ENV: "development" }), "x@y.z")).toBe(true);
   });

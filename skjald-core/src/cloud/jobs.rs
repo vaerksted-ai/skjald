@@ -433,6 +433,18 @@ pub async fn expected_speaker_count(pool: &SqlitePool, meeting_id: &str) -> Opti
         .filter(|n| *n > 0)
 }
 
+/// The `speakerCount` a job carries: the person's number, else (Auto) the calendar event's
+/// invitees plus one. The service reads it as a cap on the voices kept, never a target, so a
+/// meeting nobody linked to an event goes up with none, as before.
+pub async fn speaker_count_for_job(pool: &SqlitePool, meeting_id: &str) -> Option<u32> {
+    let chosen = expected_speaker_count(pool, meeting_id).await;
+    if chosen.is_some() {
+        return chosen;
+    }
+    let invitees = crate::database::repositories::recording_extras::CalendarEventLink::invitee_count(pool, meeting_id).await;
+    crate::engines::diarization::speaker_cap_from_invitees(None, invitees).and_then(|c| u32::try_from(c).ok())
+}
+
 /// What a finished job gives back, in the shapes the app stores.
 #[derive(Debug, Clone)]
 pub struct JobOutput {
@@ -809,7 +821,7 @@ async fn run_retranscribe(
         summary_language: None,
         vocabulary,
         markers_ms: Vec::new(),
-        speaker_count: expected_speaker_count(pool, meeting_id).await,
+        speaker_count: speaker_count_for_job(pool, meeting_id).await,
     };
     let progress_env = env.clone();
     let progress_id = meeting_id.to_string();
@@ -881,7 +893,7 @@ async fn run(
         summary_language,
         vocabulary,
         markers_ms,
-        speaker_count: expected_speaker_count(pool, meeting_id).await,
+        speaker_count: speaker_count_for_job(pool, meeting_id).await,
     };
 
     let progress_env = env.clone();
@@ -1491,6 +1503,24 @@ mod tests {
         assert_eq!(build_job_request(&auto).speaker_count, None);
         let wire = serde_json::to_value(build_job_request(&auto)).unwrap();
         assert!(wire.get("speakerCount").is_none(), "auto is left off the wire");
+    }
+
+    #[tokio::test]
+    async fn a_linked_event_caps_the_job_when_the_person_chose_nothing() {
+        use crate::database::repositories::recording_extras::CalendarEventLink;
+        let pool = test_pool().await;
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'T', '2026-09-30T10:00:00Z', '2026-09-30T10:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(speaker_count_for_job(&pool, "m1").await, None, "no event: as before");
+        let link = CalendarEventLink::parse("evt-1", "google").unwrap();
+        link.clone().store(&pool, "m1").await.unwrap();
+        assert_eq!(speaker_count_for_job(&pool, "m1").await, None, "an event with no list says nothing");
+        link.with_attendees(&["Mette", "Jonas"]).store(&pool, "m1").await.unwrap();
+        assert_eq!(speaker_count_for_job(&pool, "m1").await, Some(3), "two invitees and the person");
+        sqlx::query("UPDATE meetings SET expected_speaker_count = 5 WHERE id = 'm1'").execute(&pool).await.unwrap();
+        assert_eq!(speaker_count_for_job(&pool, "m1").await, Some(5), "the person's number wins");
     }
 
     #[test]

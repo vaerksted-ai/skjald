@@ -98,7 +98,11 @@ final class RecordingModel: ObservableObject {
         case saving
     }
 
-    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var phase: Phase = .idle {
+        didSet { if phase != oldValue { applyScreenAwake() } }
+    }
+    /// The speech runs on this phone (not a record-only Cloud take). True until the take says otherwise.
+    private var recordsOnDevice = true
     @Published private(set) var state: RecordingStateRecord?
     /// What the screen says went wrong at the start (shown once, then the screen leaves).
     @Published var errorMessage: String?
@@ -274,6 +278,13 @@ final class RecordingModel: ObservableObject {
         stopChecking()
     }
 
+    /// Keeps the screen from auto-locking while a take is going on the device (see `ScreenAwake`). Cleared when the
+    /// phase returns to idle or the take is record-only.
+    private func applyScreenAwake() {
+        let takeInProgress = phase == .starting || phase == .live || phase == .saving
+        UIApplication.shared.isIdleTimerDisabled = ScreenAwake.holds(takeInProgress: takeInProgress, recordsOnDevice: recordsOnDevice)
+    }
+
     private func stopChecking() {
         capture.stop()
         capture.onPeak = nil
@@ -348,6 +359,8 @@ final class RecordingModel: ObservableObject {
             writePlace = take.writePlace
             cloudSend = take.cloudSend
             let recordOnly = take.recordsOnly
+            recordsOnDevice = !recordOnly
+            applyScreenAwake()
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()

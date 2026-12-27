@@ -39,7 +39,7 @@ const Env = z.object({
   RESULT_TTL_HOURS: z.coerce.number().default(24),
 
   // --- contract v2: accounts, entitlement, quota (see docs/contract-v2.md) ---
-  // Usage is counted in WORDS (contract v3). TRIAL_WORDS unset: the `trial` row of the tiers table (10,000). Internal testers: TRIAL_WORDS=1000000.
+  // Usage is counted in WORDS (contract v3). TRIAL_WORDS unset: the `trial` row of the tiers table (27,000 words, 3 hours), for accounts signed in with Apple only. Internal testers: TRIAL_WORDS=1000000.
   TRIAL_WORDS: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().nonnegative().optional()),
   // Reservation at submit: audio minutes x this = estimated words.
   WORDS_PER_AUDIO_MINUTE: z.coerce.number().positive().default(150),
@@ -56,16 +56,24 @@ const Env = z.object({
   // Mixed into the stored hash of a client IP (per-IP install limit). Set it in production.
   // Comma-separated email domains whose accounts are on the Enterprise tier: no store subscription, billed outside the app.
   ENTERPRISE_EMAIL_DOMAINS: z.string().default("meshfirm.com"),
-  IP_HASH_SALT: z.string().default("skjald-cloud"),
+  IP_HASH_SALT: z.string().default("skjald-cloud"), // DEFAULT_IP_HASH_SALT; loadConfig refuses it in production
+  // 1: let NODE_ENV=production start with processing that is not EU pinned (see assertProductionSafe). A logged, explicit opt-out; leave unset.
+  ALLOW_NON_EU_PROCESSING: z.enum(["0", "1"]).default("0"),
   // Stripe, the way a Mac (or any non-App-Store) install buys a plan. Unset STRIPE_SECRET_KEY: the checkout and portal
   // routes answer 503. The webhook needs STRIPE_WEBHOOK_SECRET (the endpoint's signing secret, whsec_...).
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   // JSON {"<price lookup key>":"<tier id>"}: which tier a Stripe price buys. A price not listed is not ours (the Stripe
   // account also sells other products and sends us their events): it is ignored.
-  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_59_monthly":"cloud59","skjald_cloud_149_monthly":"cloudunlimited"}')),
+  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_39_monthly":"cloud39","skjald_cloud_59_monthly":"cloud59","skjald_cloud_79_monthly":"cloud79","skjald_cloud_149_monthly":"cloudunlimited"}')),
   // The lookup key of the one-time Stripe price of ONE extra Cloud hour (a top-up). The price itself, tax behaviour included, lives in Stripe.
   STRIPE_TOPUP_LOOKUP_KEY: z.string().default("skjald_cloud_topup_hour"),
+  // The switch for card billing. Unset, empty or "false" is off: checkout and top-up answer 503, and the webhook checks the signature, logs
+  // and answers 200 without writing anything (not even to stripe_events, so those events can be replayed once it is on). Turn it on only
+  // after the terms URL is set in the Stripe Dashboard and the card test purchase has passed (a person's call).
+  STRIPE_BILLING_LIVE: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["true", "false"]).default("false")),
+  // The page the consent box at checkout links to. Stripe also needs the same URL under Dashboard > Settings > Public details (terms of service).
+  STRIPE_TERMS_URL: z.string().default("https://skjald.app/terms"),
   // Where Stripe sends the person after paying, or backing out. The app notices by asking /v1/me.
   STRIPE_SUCCESS_URL: z.string().default("https://skjald.app/thanks.html"),
   STRIPE_CANCEL_URL: z.string().default("https://skjald.app/thanks.html?cancelled=1"),
@@ -178,8 +186,16 @@ const SyncEnv = z.object({
 
 export type Config = z.infer<typeof Env> & z.infer<typeof RuntimeEnv> & z.infer<typeof SyncEnv>;
 
+/** The IP_HASH_SALT a host that never set one gets. A public string: fine on a laptop, not behind real traffic. */
+export const DEFAULT_IP_HASH_SALT = "skjald-cloud";
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  return { ...Env.parse(env), ...RuntimeEnv.parse(env), ...SyncEnv.parse(env) };
+  const cfg = { ...Env.parse(env), ...RuntimeEnv.parse(env), ...SyncEnv.parse(env) };
+  // The stored client-IP hash is only as private as its salt. With the public default anyone can rebuild an IP from a stored hash.
+  if (cfg.NODE_ENV === "production" && cfg.IP_HASH_SALT === DEFAULT_IP_HASH_SALT) {
+    throw new Error("IP_HASH_SALT must be set to a private random value when NODE_ENV=production (openssl rand -hex 32).");
+  }
+  return cfg;
 }
 
 export function parseApiKeys(raw: string): Map<string, string> {
@@ -190,4 +206,29 @@ export function parseApiKeys(raw: string): Map<string, string> {
     keys.set(pair.slice(i + 1).trim(), pair.slice(0, i).trim());
   }
   return keys;
+}
+
+/** The startup check runs for every NODE_ENV except development, test and staging (after trim and lower-case), so "Production" or " production" cannot skip it. */
+export function isProductionLike(nodeEnv: string): boolean {
+  return !["development", "test", "staging"].includes(nodeEnv.trim().toLowerCase());
+}
+
+/**
+ * Refuses to start a production service that would quietly break its own privacy promises. Returns the problems (empty: fine).
+ * Not run in tests or development. `speechProviders` are the providers of every language route (Routes.providers()).
+ * - Speech to text: OpenRouter's transcription call has no provider pinning in this code (no zdr, no allow-list), so a production
+ *   service may only use azure-speech (a resource in an EU region) or openai-compatible (our own worker) routes, for every language.
+ * - Write-up: must be Bedrock with an eu. inference profile (the id and region are validated by the schema above).
+ * - Secrets: IP_HASH_SALT also keys the stored sign-in codes; the built-in default is public.
+ * ALLOW_NON_EU_PROCESSING=1 turns the first two into warnings (the caller logs them); the secret check never relaxes.
+ */
+export function assertProductionSafe(cfg: Config, speechProviders: string[]): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const euProblems: string[] = [];
+  if (!isProductionLike(cfg.NODE_ENV)) return { errors, warnings: [] };
+  if (speechProviders.includes("openrouter")) euProblems.push("speech to text goes to OpenRouter, which this service cannot pin to the EU or to zero retention: set TRANSCRIBE_ROUTES with a \"default\" route (and one per language) of provider azure-speech (EU resource) or openai-compatible");
+  if (!cfg.OUTCOME_BEDROCK_MODEL_ID) euProblems.push("the write-up is not on the EU path: set OUTCOME_BEDROCK_MODEL_ID (eu. inference profile), BEDROCK_API_KEY and BEDROCK_REGION");
+  if (!cfg.IP_HASH_SALT || cfg.IP_HASH_SALT.trim() === "skjald-cloud" || cfg.IP_HASH_SALT.trim().length < 16) errors.push("IP_HASH_SALT is empty, the public default or shorter than 16 characters: set a random value (openssl rand -hex 32)");
+  if (cfg.ALLOW_NON_EU_PROCESSING === "1") return { errors, warnings: euProblems };
+  return { errors: [...errors, ...euProblems.map((e) => `${e} (or ALLOW_NON_EU_PROCESSING=1 to run knowingly without EU pinning)`)], warnings: [] };
 }
