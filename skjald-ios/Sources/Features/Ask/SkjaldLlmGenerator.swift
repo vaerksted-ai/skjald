@@ -140,6 +140,18 @@ final class SkjaldLlamaCpp {
     guard let modelPath = request.model_path else { throw GenerateError("No model path in the request") }
     let maxTokens = max(1, request.max_tokens ?? 4096)
 
+    // Before the weights load: if iOS would not give the app room for them, say so instead of being killed.
+    #if os(iOS)
+    let weightBytes = (try? FileManager.default.attributesOfItem(atPath: modelPath)[.size] as? Int64) ?? nil
+    if case .notEnough(let message) = RuntimeSafeguards.writeUpMemory(
+      availableMB: DeviceLoadReader.availableMemoryMB(),
+      needMB: RuntimeSafeguards.writeUpNeedMB(modelBytes: weightBytes ?? 0, contextTokens: 2048)
+    ) {
+      diagNote(category: "memory", message: "write-up refused before loading: \(message)")
+      throw GenerateError(message)
+    }
+    #endif
+
     var modelParams = llama_model_default_params()
     #if os(iOS) && !targetEnvironment(simulator)
     modelParams.n_gpu_layers = 99  // every layer on Metal
@@ -168,7 +180,20 @@ final class SkjaldLlamaCpp {
     if UInt32(tokens.count) >= nCtx || tokenBudget < 1 {
       throw GenerateError("The transcript is too long for this model (\(tokens.count) tokens)")
     }
-    let threads = Int32(max(1, ProcessInfo.processInfo.activeProcessorCount / 2 + 2))
+    #if os(iOS)
+    // The weights are in now: what is left has to hold the context.
+    if case .notEnough(let message) = RuntimeSafeguards.writeUpMemory(
+      availableMB: DeviceLoadReader.availableMemoryMB(),
+      needMB: RuntimeSafeguards.writeUpNeedMB(modelBytes: 0, contextTokens: Int(nCtx))
+    ) {
+      diagNote(category: "memory", message: "write-up refused before the context: \(message)")
+      throw GenerateError(message)
+    }
+    let load = DeviceLoadReader.current
+    #else
+    let load = DeviceLoad.normal
+    #endif
+    let threads = Int32(RuntimeSafeguards.llamaThreads(cores: ProcessInfo.processInfo.activeProcessorCount, load: load))
     var ctxParams = llama_context_default_params()
     ctxParams.n_ctx = nCtx
     ctxParams.n_batch = UInt32(promptChunk)

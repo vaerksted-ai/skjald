@@ -19,6 +19,14 @@ struct CoreOutcomeService: Sendable {
         // A 4 GB phone cannot hold the speech model and the on-device outcome model together: right
         // after a take the speech model is still resident and the outcome model's context fails to
         // allocate ("Unable to create the llama context"). Free it first; it reloads on next use.
+        // Critically hot: wait rather than push the phone further (a write-up is two to fifteen minutes of full load).
+        let load = DeviceLoadReader.current
+        if RuntimeSafeguards.deferWriteUp(load) {
+            diagNote(category: "memory", message: "write-up deferred: thermal state \(load.thermal)")
+            throw OutcomeDeferred()
+        }
+        MemoryWatch.writeUpStarted()
+        defer { MemoryWatch.writeUpEnded() }
         let before = ProcessMemory.footprintMB() ?? -1
         let freed = core.speechEngineRelease()
         diagNote(category: "memory", message: "write-up: \(before) MB in use, \(ProcessMemory.footprintMB() ?? -1) MB after freeing the speech models (freed: \(freed))")
@@ -30,6 +38,11 @@ struct CoreOutcomeService: Sendable {
     func transcribeRest(meetingId: String) async throws {
         try await core.transcribeRest(meetingId: meetingId)
     }
+}
+
+/// The write-up did not start because the phone is too hot. Its text is what the screen shows.
+struct OutcomeDeferred: LocalizedError {
+    var errorDescription: String? { RuntimeSafeguards.deferredMessage }
 }
 
 enum Intelligence {
