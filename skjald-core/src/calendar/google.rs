@@ -311,7 +311,8 @@ mod tests {
         assert_eq!(q["scope"], "openid email");
         assert_eq!(q["nonce"], "nonce-1");
         assert_eq!(q["code_challenge_method"], "S256");
-        assert!(!q.contains_key("access_type"), "no refresh token is wanted for a sign-in");
+        assert_eq!(q["access_type"], "offline", "a refresh token is wanted so account deletion can revoke it");
+        assert_eq!(q["prompt"], "select_account consent");
     }
 
     use super::*;
