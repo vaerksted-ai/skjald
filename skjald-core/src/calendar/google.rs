@@ -36,8 +36,13 @@ pub fn build_authorization_url(
 }
 
 /// The authorization URL for signing in to a Skjald account with Google: identity only (`openid email`), no calendar
-/// scope and no offline access, so the consent screen asks for nothing the account does not need. Calendar is a separate,
-/// later grant (`build_authorization_url`). `nonce` comes back unchanged inside the ID token.
+/// scope, so the consent screen asks for nothing the account does not need. Calendar is a separate, later grant
+/// (`build_authorization_url`). `nonce` comes back unchanged inside the ID token.
+///
+/// It asks for offline access (`access_type=offline`) for one reason: the refresh token that comes back is what lets
+/// "Delete account" revoke Skjald's access in the person's Google account (`revoke_token`). It is kept on the device
+/// only and never read for anything else. `prompt=consent` is there because Google sends a refresh token only on a
+/// consent, so without it a person who had already granted access would get none and could not be revoked.
 pub fn build_sign_in_url(
     endpoints: &Endpoints,
     client_id: &str,
@@ -57,7 +62,8 @@ pub fn build_sign_in_url(
         .append_pair("code_challenge_method", "S256")
         .append_pair("state", csrf_state)
         .append_pair("nonce", nonce)
-        .append_pair("prompt", "select_account");
+        .append_pair("access_type", "offline")
+        .append_pair("prompt", "select_account consent");
     Ok(url.to_string())
 }
 
@@ -117,7 +123,8 @@ pub async fn refresh_access_token(
     post_token(endpoints, form, "refresh").await
 }
 
-/// Best-effort revocation on disconnect; callers log and carry on if it fails.
+/// Best-effort revocation on disconnect or account deletion; callers log and carry on if it fails. `token` can be a
+/// refresh or an access token: Google's endpoint takes the token alone, no client id or secret.
 pub async fn revoke_token(endpoints: &Endpoints, token: &str) -> Result<(), String> {
     let response = reqwest::Client::new()
         .post(&endpoints.google_revoke)
