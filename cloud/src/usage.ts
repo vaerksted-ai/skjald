@@ -1,6 +1,6 @@
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
-import { decide, standing, type SubmitDecision } from "./tiers.js";
+import { decide, RENEWAL_TOLERANCE_SQL, standing, type Queryable, type SubmitDecision } from "./tiers.js";
 import type { ResultLine } from "./types.js";
 
 /**
@@ -28,10 +28,58 @@ export function countWords(lines: ResultLine[], language: string | null): number
 export const estimateWords = (audioSeconds: number, wordsPerMinute = 150): number => Math.max(1, Math.ceil((audioSeconds / 60) * wordsPerMinute));
 
 /** The account's check at submit (and, with the real duration, in the worker). `excludeJobId`: the job's own reservation is not counted against it. */
-export async function checkQuota(pool: Pool, cfg: Config, accountId: string, audioSeconds: number, now = new Date(), excludeJobId?: string): Promise<SubmitDecision & { reserveWords: number }> {
+export async function checkQuota(pool: Queryable, cfg: Config, accountId: string, audioSeconds: number, now = new Date(), excludeJobId?: string): Promise<SubmitDecision & { reserveWords: number }> {
   const reserveWords = estimateWords(audioSeconds, cfg.WORDS_PER_AUDIO_MINUTE);
   const st = await standing(pool, cfg, accountId, now, excludeJobId);
   return { ...decide(st, reserveWords), reserveWords };
+}
+
+export type Reservation = SubmitDecision & { reserveWords: number };
+
+/**
+ * The check and the reservation in one step, before the upload is accepted. Under a per-account lock the quota is checked against the
+ * committed reservations and, when the recording fits, a `receiving` job row holding the estimate is committed, so parallel uploads each
+ * see the others' reservations (the old order - check, upload, then reserve - let N parallel uploads all pass). The caller completes it
+ * with `startReservedJob` or gives it back with `abandonReservedJob`. Not for an organization's shared pool across different accounts:
+ * those race only between members, as before.
+ */
+export async function reserveJob(
+  pool: Pool,
+  cfg: Config,
+  job: { id: string; appId: string; installId: string | null; accountId: string; audioSeconds: number; instanceId: string },
+  now = new Date(),
+): Promise<Reservation> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`quota:${job.accountId}`]);
+    // On the locked connection, never the pool: a second connection per caller exhausts the pool when as many uploads as it holds arrive at once.
+    const d = await checkQuota(client, cfg, job.accountId, job.audioSeconds, now);
+    if (d.ok) {
+      await client.query(
+        "INSERT INTO jobs (id, app_id, install_id, account_id, est_seconds, reserved_words, request, status, locked_by) VALUES ($1,$2,$3,$4,$5,$6,'{}','receiving',$7)",
+        [job.id, job.appId, job.installId, job.accountId, job.audioSeconds, d.reserveWords, job.instanceId],
+      );
+    }
+    await client.query("COMMIT");
+    return d;
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/** The upload arrived whole: the reserved job becomes a queued one the worker may claim. */
+export async function startReservedJob(pool: Pool, jobId: string, request: unknown, audioPath: string): Promise<boolean> {
+  const r = await pool.query("UPDATE jobs SET status = 'queued', request = $2, audio_path = $3, updated_at = now() WHERE id = $1 AND status = 'receiving'", [jobId, JSON.stringify(request), audioPath]);
+  return (r.rowCount ?? 0) > 0; // false: the reservation is gone (swept as dead), so there is no job to run
+}
+
+/** The upload failed or was refused: the reservation goes back and no job ever existed. */
+export async function abandonReservedJob(pool: Pool, jobId: string): Promise<void> {
+  await pool.query("DELETE FROM jobs WHERE id = $1 AND status = 'receiving'", [jobId]);
 }
 
 /** Worker, after the real duration is known: re-check against the real estimate and replace the reservation made from the upload size. */
@@ -53,7 +101,7 @@ export async function recordJobUsage(pool: Pool, cfg: Config, job: { id: string;
   const accountId = job.accountId ?? ((await pool.query("SELECT account_id FROM jobs WHERE id = $1", [job.id])).rows[0]?.account_id as string | null | undefined) ?? null;
   await pool.query("UPDATE jobs SET words = $2, reserved_words = 0, finished_at = COALESCE(finished_at, $3) WHERE id = $1", [job.id, job.words, now]);
   if (!accountId) return;
-  const onTrial = !(await pool.query("SELECT 1 FROM subscriptions WHERE account_id = $1 AND status IN ('active','grace') AND tier_id IS NOT NULL AND period_end > $2 LIMIT 1", [accountId, now])).rowCount;
+  const onTrial = !(await pool.query(`SELECT 1 FROM subscriptions WHERE account_id = $1 AND status IN ('active','grace') AND tier_id IS NOT NULL AND period_end + ${RENEWAL_TOLERANCE_SQL} > $2 LIMIT 1`, [accountId, now])).rowCount;
   // Words past what the plan has left for the period come out of the top-up balance (what the plan gives goes first).
   let fromTopup = 0;
   if (!onTrial) {
