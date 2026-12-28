@@ -20,6 +20,7 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <main class="doc col">
 <h1 id="t">Back to Skjald.</h1>
 <p id="p">You can close this tab and return to the app. It picks up your plan by itself within a minute.</p>
+<div id="found"><p id="found-q">Optional: how did you find Skjald?</p><div id="found-b" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px"><button type="button" class="pill-btn" data-cta="found_search" style="font-family:inherit;cursor:pointer;padding:8px 16px">Search</button><button type="button" class="pill-btn" data-cta="found_friend" style="font-family:inherit;cursor:pointer;padding:8px 16px">Friend or colleague</button><button type="button" class="pill-btn" data-cta="found_social" style="font-family:inherit;cursor:pointer;padding:8px 16px">Social post</button><button type="button" class="pill-btn" data-cta="found_article" style="font-family:inherit;cursor:pointer;padding:8px 16px">Article or podcast</button><button type="button" class="pill-btn" data-cta="found_appstore" style="font-family:inherit;cursor:pointer;padding:8px 16px">App Store browse</button><button type="button" class="pill-btn" data-cta="found_other" style="font-family:inherit;cursor:pointer;padding:8px 16px">Other</button></div></div>
 <p>Questions about a payment? <a href="support.html">Support</a>.</p>
 </main>
 <footer>
@@ -27,4 +28,5 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <div class="f-r"><nav aria-label="Footer"><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="/changelog">Release log</a><a href="/privacy">Privacy</a><a href="/support">Support</a><a href="https://vaerksted.ai">vaerksted.ai</a></nav><nav aria-label="Language"><a href="/thanks" lang="en" hreflang="en" aria-current="page">English</a><a href="/da/" lang="da" hreflang="da">Dansk</a><a href="/sv/" lang="sv" hreflang="sv">Svenska</a></nav></div>
 </footer>
 </div>
-</div><script>if(location.search.indexOf("cancelled")>-1){document.getElementById("t").textContent="Nothing was charged.";document.getElementById("p").textContent="You can close this tab and return to the app. You can subscribe whenever you like."}</script></body></html>
+</div><script>if(location.search.indexOf("cancelled")>-1){document.getElementById("t").textContent="Nothing was charged.";document.getElementById("p").textContent="You can close this tab and return to the app. You can subscribe whenever you like.";var f=document.getElementById("found");if(f)f.parentNode.removeChild(f)}
+(function(){var f=document.getElementById("found");if(!f)return;f.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("button[data-cta]");if(!b)return;setTimeout(function(){var q=document.getElementById("found-q"),r=document.getElementById("found-b");if(r&&r.parentNode)r.parentNode.removeChild(r);if(q)q.textContent="Thanks."},0)})})();</script></body></html>
