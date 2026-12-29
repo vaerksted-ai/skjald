@@ -257,10 +257,10 @@ check(MeetingRules.gate() == .open(left: nil, resets: nil) && MeetingRules.gate(
 check(MeetingGate.open(left: nil, resets: nil).afterThisMeeting == .open(left: nil, resets: nil), "no limit stays no limit once a take is spoken for")
 check(PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .en) == nil && PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .da) == nil && PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .sv) == nil, "the record screen shows no meetings-left line")
 
-// The sheet sells the two Cloud plans; first run still does not offer Cloud only (CTO, 10 Dec 2026)
-check(PlanConfig.sheetSellsPlans && !PlanConfig.cloudPlansForSale, "the sheet sells Cloud 39 and Cloud 79, and first run stays on this phone")
+// 1.1 sells no plan: the sheet is closed and first run stays on this phone (CTO, 27 Dec 2026; Apple products 3005 to 3008 have no metadata)
+check(!PlanConfig.sheetSellsPlans && !PlanConfig.cloudPlansForSale && !PlanConfig.trialCardOn, "1.1 sells no Cloud plan, and first run stays on this phone")
 let closedCopy = (PlanLogic.closedPoints + [PlanLogic.closedTitle]).joined(separator: " ").lowercased()
-check(PlanLogic.closedPoints.count == 3 && closedCopy.contains("free") && closedCopy.contains("no limit") && closedCopy.contains("optional") && closedCopy.contains("early access"), "the closed sheet (kept for when plans are switched off) says on-device is free with no limit, and Cloud is optional and in early access")
+check(PlanLogic.closedPoints.count == 3 && closedCopy.contains("free") && closedCopy.contains("no limit") && closedCopy.contains("optional") && closedCopy.contains("early access"), "the closed sheet (what 1.1 shows) says on-device is free with no limit, and Cloud is optional and in early access")
 for word in ["19", "49", "119", "kr", "per month", "a month", "subscribe", "3 free", "free meetings"] {
     check(!closedCopy.contains(word), "the closed sheet does not mention '\(word)'")
 }

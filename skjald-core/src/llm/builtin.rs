@@ -18,6 +18,26 @@ use tokio_util::sync::CancellationToken;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+static GENERATING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// True while the on-device outcome model is generating (its weights are in memory).
+pub fn is_generating() -> bool {
+    GENERATING.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+struct GeneratingGuard;
+impl GeneratingGuard {
+    fn new() -> Self {
+        GENERATING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        GeneratingGuard
+    }
+}
+impl Drop for GeneratingGuard {
+    fn drop(&mut self) {
+        GENERATING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Produces text with the built-in model. Implemented by the host.
 pub trait BuiltinGenerator: Send + Sync {
     fn generate<'a>(
@@ -133,6 +153,7 @@ impl BuiltinGenerator for InProcessBuiltin {
             let request_json = build_generate_request(model_name, &model_path, system_prompt, user_prompt)
                 .map_err(|e| e.to_string())?;
 
+            let _generating = GeneratingGuard::new();
             let id = uuid::Uuid::new_v4().to_string();
             let generator = self.generator.clone();
             let request_id = id.clone();

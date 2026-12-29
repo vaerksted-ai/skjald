@@ -369,6 +369,7 @@ impl SkjaldCore {
     /// 8 GB class phone); on anything smaller, or unknown, the one that is not reading is freed.
     pub fn engines_set_device_ram_mib(&self, mib: u64) {
         ROUTER.set_device_ram_mib(Some(mib));
+        skjald_core::engines::diarization::set_device_ram_mib(mib);
     }
 
     /// Registers the engines the settings call for: Parakeet when it is the saved choice (and loads it), hviske when
