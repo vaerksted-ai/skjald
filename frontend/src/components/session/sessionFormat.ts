@@ -17,3 +17,9 @@ export function formatMoment(t: number | null): string {
 export function speakerInitial(name: string, named: boolean): string {
   return named ? (name[0] ?? '').toUpperCase() : name.replace(/^Speaker\s*/, '').slice(0, 2);
 }
+
+/** "3 words corrected in this meeting.", shown under the transcript; null when no word was corrected. */
+export function correctedWordsLine(count: number): string | null {
+  if (!Number.isFinite(count) || count < 1) return null;
+  return count === 1 ? '1 word corrected in this meeting.' : `${count} words corrected in this meeting.`;
+}
