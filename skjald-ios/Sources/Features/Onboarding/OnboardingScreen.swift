@@ -185,7 +185,7 @@ private struct ChooseView: View {
     let wide: Bool
 
     var body: some View {
-        let copy = FirstRun.chooseCopy(model.device, downloadMb: model.downloadMb, cloudPrice: plans.prices[.cloud29], cloudOffered: PlanConfig.cloudPlansForSale, deviceMib: OnboardingModel.deviceRamMib)
+        let copy = FirstRun.chooseCopy(model.device, downloadMb: model.downloadMb, cloudPrice: plans.prices[.cloud29], cloudOffered: PlanConfig.cloudPlansForSale, deviceMib: OnboardingModel.deviceRamMib, deviceClass: OnboardingModel.deviceClass)
         column {
             screenTitle(copy.title, size: wide ? 44 : 32)
             serifLine(copy.lede, size: 17)
@@ -201,7 +201,7 @@ private struct ChooseView: View {
             Text(copy.hint)
                 .font(Theme.body(13)).lineHeight(1.45, size: 13)
                 .foregroundStyle(Theme.dim)
-            let ready = FirstRun.canContinue(model.selection)
+            let ready = FirstRun.canContinue(model.selection) && !model.choosing
             Button { model.confirmChoice() } label: {
                 Text(copy.continueLabel).frame(maxWidth: .infinity)
             }

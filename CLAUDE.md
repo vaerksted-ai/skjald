@@ -581,8 +581,9 @@ extending it:
     sync between devices or a larger model (sync is designed, not built: `docs/CLOUD_PRIVACY.md`); for a Cloud meeting the announcement shows an English Cloud line and hides the region sentence (CPO ruling 2026-11-01, `HIDE_REGION_TEXT_FOR_CLOUD` in `consentWording.ts`), while Device meetings keep the region wording ("stays on my machine"); Danish, German and French Cloud lines wait for counsel and a native speaker.
 - **Sign in with Google (account).** Third way in beside Apple and the emailed code, every platform (`api_cloud_sign_in_google`,
   `cloud_account.rs`; row in `CloudSignInRows`). It reuses the calendar's Google OAuth client and flow (desktop loopback listener,
-  iOS `ASWebAuthenticationSession`) but asks for `openid email` only (`build_sign_in_url`: no calendar scope, no offline access,
-  `prompt=select_account`) and sends the ID token plus the nonce to `POST /v1/auth/google` (`cloud/src/googleSignIn.ts`), which checks
+  iOS `ASWebAuthenticationSession`) but asks for `openid email` only (`build_sign_in_url`: no calendar scope; `access_type=offline` and
+  `prompt=select_account consent` so Google sends a refresh token, which `remember_google_refresh_token` keeps in the settings table
+  as `cloud_google_refresh_token` on the device only and `delete_account` revokes at Google; the service never receives it) and sends the ID token plus the nonce to `POST /v1/auth/google` (`cloud/src/googleSignIn.ts`), which checks
   signature (RS256 only), issuer, `aud` in `GOOGLE_CLIENT_IDS` (Desktop **and** iOS client ids), expiry and nonce. A **verified**
   address joins the email-code account (`accounts.google_sub`, migration 120); an unverified one, or one held by another Google
   identity, gets an account with no email. A JWKS fetch failure is 503, not 401. Calendar stays a separate grant, so signing in never asks
@@ -590,7 +591,7 @@ extending it:
   (`AccountViews.swift`) uses the calendar's `CalendarWebAuth` sheet and the core's `cloud_google_begin_sign_in` /
   `cloud_google_complete_sign_in` (`skjald-core/src/cloud/google_sign_in.rs`, FFI in `skjald-ffi/src/cloud.rs`), with the
   Info.plist `SkjaldGoogleClientId` (the iOS client). **Not verified:** a real Google round trip, an Xcode build of the Swift change,
-  the Tauri iOS branch (`cfg(target_os = "ios")`), Google revocation on account deletion (nothing is stored to revoke).
+  the Tauri iOS branch (`cfg(target_os = "ios")`), Google revocation on account deletion against a real Google account (the refresh token is kept and revoked in code, tested only against a mock; accounts that signed in before this have no key, and the revoke also ends a calendar connection made with the same Google account).
 - **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
   - **Jobs**: audio is cut at silences, transcribed in parallel, stitched; audio is deleted when transcription ends;
     results expire after 24 h and only the **content** is purged: the row stays as the usage ledger (13 months).

@@ -133,6 +133,8 @@ pub struct SessionView {
     pub consent: Option<SessionConsent>,
     pub calendar_event: Option<SessionCalendarEventLink>,
     pub lines: Vec<SessionLine>,
+    /// Words the person corrected in this meeting's transcript; 0 when none.
+    pub corrected_words: u32,
     pub speakers: Vec<SessionSpeaker>,
     /// Absolute path of the recording on disk.
     pub audio_path: Option<String>,
@@ -209,6 +211,7 @@ impl From<core::SessionView> for SessionView {
                     uncertain_end: l.uncertain_end,
                 })
                 .collect(),
+            corrected_words: v.corrected_words,
             speakers: v.speakers.into_iter().map(|s| SessionSpeaker { id: s.id, name: s.name }).collect(),
             audio_path: v.audio_path,
             audio_bytes: v.audio_bytes,

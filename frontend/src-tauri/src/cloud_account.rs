@@ -48,19 +48,23 @@ pub async fn api_cloud_sign_in_google<R: Runtime>(
     oauth_state: State<'_, crate::calendar::state::CalendarOAuthState>,
 ) -> Result<CloudStatus, String> {
     let _guard = oauth_state.try_lock_sign_in()?;
-    let (id_token, nonce) = google_id_token(&app).await.map_err(|e| {
+    let (id_token, nonce, refresh_token) = google_id_token(&app).await.map_err(|e| {
         log::warn!("Google sign-in failed: {e}");
         e
     })?;
-    sign_in_google(state.db_manager.pool(), &id_token, &nonce).await.map_err(|e| e.to_string())
+    let status = sign_in_google(state.db_manager.pool(), &id_token, &nonce).await.map_err(|e| e.to_string())?;
+    // Kept on this device only, for "Delete account" to revoke. Never sent to the service.
+    remember_google_refresh_token(state.db_manager.pool(), refresh_token.as_deref()).await;
+    Ok(status)
 }
 
 const GOOGLE_SIGN_IN_UNAVAILABLE: &str = "Sign in with Google isn't available in this version of Skjald.";
 const SIGN_IN_SUCCESS_HTML: &str = "<html><body><h3>You are signed in to Skjald.</h3><p>You can close this window.</p></body></html>";
 const SIGN_IN_FAILURE_HTML: &str = "<html><body><h3>Google sign-in failed.</h3><p>You can close this window and try again in Skjald.</p></body></html>";
 
-/// Runs Authorization Code + PKCE with `openid email` and returns Google's ID token with the nonce it carries.
-async fn google_id_token<R: Runtime>(app: &AppHandle<R>) -> Result<(String, String), String> {
+/// Runs Authorization Code + PKCE with `openid email` and returns Google's ID token with the nonce it carries, and the
+/// refresh token Google sent (kept on the device so deleting the account can revoke it).
+async fn google_id_token<R: Runtime>(app: &AppHandle<R>) -> Result<(String, String, Option<String>), String> {
     use crate::calendar::oauth::{exchange_code_for_tokens, generate_csrf_state, generate_pkce_pair};
     use skjald_core::calendar::{google::build_sign_in_url, Endpoints};
 
@@ -116,7 +120,7 @@ async fn google_id_token<R: Runtime>(app: &AppHandle<R>) -> Result<(String, Stri
 
     let tokens = exchange_code_for_tokens(&client_id, client_secret.as_deref(), &code, &pkce.verifier, &redirect_uri).await?;
     let id_token = tokens.id_token.ok_or_else(|| "Google did not return an ID token. Please try again.".to_string())?;
-    Ok((id_token, nonce))
+    Ok((id_token, nonce, tokens.refresh_token))
 }
 
 #[tauri::command]
@@ -159,8 +163,8 @@ pub async fn api_cloud_register_entitlement(state: State<'_, AppState>, signed_t
 /// page and opens it in the browser. The app then notices the plan by asking `api_cloud_status` again.
 #[tauri::command]
 pub async fn api_cloud_checkout<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, tier: String) -> Result<(), String> {
-    if tier != "personal" && tier != "business" {
-        return Err("Choose Personal or Business.".to_string());
+    if tier != "cloud39" && tier != "cloud79" {
+        return Err("Choose Cloud 39 or Cloud 79.".to_string());
     }
     let url = checkout_url(state.db_manager.pool(), &tier).await.map_err(|e| e.to_string())?;
     crate::api::open_external_url(app, url).await

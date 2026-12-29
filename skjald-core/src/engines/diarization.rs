@@ -117,6 +117,61 @@ impl Drop for JobCount {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Limits: how long a meeting diarization takes on, and when it waits
+// ---------------------------------------------------------------------------
+
+/// Threads each sherpa model may use. Bounded so the job cannot take every core of a phone.
+pub const DIARIZATION_THREADS: i32 = 2;
+
+/// How long a take may be and still be diarized, by the device's reported memory. The whole file is
+/// decoded to one 16 kHz buffer (about 230 MB an hour) and the models need several times that again
+/// (est., not measured on a phone). Unknown memory (a desktop) gets the largest cap.
+pub fn max_diarization_secs(device_ram_mib: Option<u64>) -> f64 {
+    match device_ram_mib {
+        Some(m) if m < 5 * 1024 => 30.0 * 60.0,
+        Some(m) if m < 7 * 1024 => 60.0 * 60.0,
+        _ => 120.0 * 60.0,
+    }
+}
+
+/// What to do with a job right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Run,
+    /// The outcome model is generating: wait, never hold both in memory.
+    WaitForWriteUp,
+    /// Too long for this device: leave the speakers unnamed.
+    TooLong,
+}
+
+pub fn gate(duration_secs: f64, device_ram_mib: Option<u64>, writing_up: bool) -> Gate {
+    if duration_secs > max_diarization_secs(device_ram_mib) {
+        Gate::TooLong
+    } else if writing_up {
+        Gate::WaitForWriteUp
+    } else {
+        Gate::Run
+    }
+}
+
+static DEVICE_RAM_MIB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The host tells the core the device's reported memory (0 or never called: unknown).
+pub fn set_device_ram_mib(mib: u64) {
+    DEVICE_RAM_MIB.store(mib, Ordering::SeqCst);
+}
+
+fn device_ram_mib() -> Option<u64> {
+    match DEVICE_RAM_MIB.load(Ordering::SeqCst) {
+        0 => None,
+        n => Some(n),
+    }
+}
+
+/// How long a waiting job gives the write-up before it gives up (the speakers stay unnamed).
+const WRITE_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
 /// Reconciles crash-stale `diarization_status = 'running'` rows (the app quit mid-job) to `failed`.
 /// Call once at launch, before any job can start.
 pub async fn reconcile_stale_diarization_on_startup(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
@@ -312,6 +367,18 @@ pub fn clustering_num_clusters(expected: Option<i64>) -> i32 {
     }
 }
 
+/// The most voices to keep when the person gave no number but the meeting is linked to a calendar
+/// event: the other invitees plus the person themself. A cap, never a target (people skip
+/// meetings), so it only folds the least-spoken extra voices away. `None` when the person chose a
+/// number (theirs wins) or when the event lists nobody else (nothing is known). Never above
+/// [`MAX_SPEAKERS`].
+pub fn speaker_cap_from_invitees(expected: Option<i64>, other_invitees: usize) -> Option<usize> {
+    if matches!(expected, Some(n) if n > 0) || other_invitees == 0 {
+        return None;
+    }
+    Some((other_invitees + 1).min(MAX_SPEAKERS))
+}
+
 /// Folds sliver clusters (see `SLIVER_MAX_SECONDS`) into a real speaker: the
 /// most similar one by embedding when the sliver has one, else the one whose
 /// speech is nearest in time. Does nothing if no cluster is substantial, so a
@@ -320,6 +387,17 @@ pub fn absorb_sliver_clusters(
     segments: Vec<(f32, f32, i32)>,
     cluster_embeddings: HashMap<i32, Vec<f32>>,
 ) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
+    absorb_sliver_clusters_capped(segments, cluster_embeddings, MAX_SPEAKERS)
+}
+
+/// [`absorb_sliver_clusters`] with a lower ceiling on the voices kept (clamped to
+/// `1..=MAX_SPEAKERS`): past it the least-spoken clusters fold into the nearest kept one.
+pub fn absorb_sliver_clusters_capped(
+    segments: Vec<(f32, f32, i32)>,
+    cluster_embeddings: HashMap<i32, Vec<f32>>,
+    max_speakers: usize,
+) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
+    let max_speakers = max_speakers.clamp(1, MAX_SPEAKERS);
     let mut durations: HashMap<i32, f32> = HashMap::new();
     for (start, end, speaker) in &segments {
         *durations.entry(*speaker).or_default() += (end - start).max(0.0);
@@ -334,7 +412,7 @@ pub fn absorb_sliver_clusters(
     // Clusters past the cap, least speech first out. Ties go to the lower id so the result is stable.
     let mut ranked: Vec<(i32, f32)> = durations.iter().map(|(c, d)| (*c, *d)).collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    let over_cap: HashSet<i32> = ranked.iter().skip(MAX_SPEAKERS).map(|(c, _)| *c).collect();
+    let over_cap: HashSet<i32> = ranked.iter().skip(max_speakers).map(|(c, _)| *c).collect();
     let is_sliver = |d: f32| d < SLIVER_MAX_SECONDS || (d < SLIVER_TAIL_SECONDS && d / total < SLIVER_MAX_SHARE);
     let folds = |c: i32, d: f32| is_sliver(d) || over_cap.contains(&c);
     let majors: Vec<i32> = durations
@@ -599,6 +677,28 @@ pub async fn run_diarization(host: &dyn Host, pool: &SqlitePool, meeting_id: &st
         return Ok(0);
     }
 
+    // The length the transcript covers; a long take is left alone rather than decoded whole.
+    let (covered,): (Option<f64>,) = sqlx::query_as("SELECT MAX(audio_end_time) FROM transcripts WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to read the transcript: {}", e))?;
+    let duration = covered.unwrap_or(0.0);
+    let started = std::time::Instant::now();
+    loop {
+        match gate(duration, device_ram_mib(), crate::llm::builtin::is_generating()) {
+            Gate::Run => break,
+            Gate::TooLong => {
+                info!("Meeting {} is {:.0} s: too long to identify speakers on this device; leaving them unnamed", meeting_id, duration);
+                return Ok(skip(host, pool, meeting_id, "too_long").await);
+            }
+            Gate::WaitForWriteUp if started.elapsed() >= WRITE_UP_WAIT => {
+                return Ok(skip(host, pool, meeting_id, "write_up_busy").await);
+            }
+            Gate::WaitForWriteUp => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+        }
+    }
+
     if let Err(e) = MeetingsRepository::set_diarization_status(pool, meeting_id, "running").await {
         error!("Failed to set diarization_status = running for meeting {}: {}", meeting_id, e);
     }
@@ -618,6 +718,16 @@ pub async fn run_diarization(host: &dyn Host, pool: &SqlitePool, meeting_id: &st
         }
     }
     result
+}
+
+/// A refusal is not a failure: the take is complete, its speakers just stay unnamed. The status is
+/// `unavailable` (so nothing retries it) and no error is emitted.
+async fn skip(host: &dyn Host, pool: &SqlitePool, meeting_id: &str, reason: &str) -> usize {
+    if let Err(e) = MeetingsRepository::set_diarization_status(pool, meeting_id, "unavailable").await {
+        error!("Failed to set diarization_status = unavailable for meeting {}: {}", meeting_id, e);
+    }
+    host.emit("diarization-skipped", json!({ "meetingId": meeting_id, "reason": reason }));
+    0
 }
 
 /// The models are not on the device and could not be downloaded; the status is `unavailable`
@@ -668,6 +778,10 @@ async fn run_inner(host: &dyn Host, pool: &SqlitePool, meeting_id: &str) -> Resu
         embed_model,
         meeting_id.to_string(),
         clustering_num_clusters(meeting.expected_speaker_count),
+        speaker_cap_from_invitees(
+            meeting.expected_speaker_count,
+            crate::database::repositories::recording_extras::CalendarEventLink::invitee_count(pool, meeting_id).await,
+        ),
     )
     .await?;
 
@@ -760,14 +874,20 @@ mod offline {
         embed_model_path: PathBuf,
         meeting_id: String,
         num_clusters: i32,
+        speaker_cap: Option<usize>,
     ) -> Result<(Vec<Segment>, HashMap<i32, Vec<f32>>)> {
         tokio::task::spawn_blocking(move || -> Result<(Vec<Segment>, HashMap<i32, Vec<f32>>)> {
             let config = OfflineSpeakerDiarizationConfig {
                 segmentation: OfflineSpeakerSegmentationModelConfig {
                     pyannote: OfflineSpeakerSegmentationPyannoteModelConfig { model: Some(seg_model_path.to_string_lossy().into_owned()) },
+                    num_threads: DIARIZATION_THREADS,
                     ..Default::default()
                 },
-                embedding: SpeakerEmbeddingExtractorConfig { model: Some(embed_model_path.to_string_lossy().into_owned()), ..Default::default() },
+                embedding: SpeakerEmbeddingExtractorConfig {
+                    model: Some(embed_model_path.to_string_lossy().into_owned()),
+                    num_threads: DIARIZATION_THREADS,
+                    ..Default::default()
+                },
                 clustering: FastClusteringConfig { num_clusters, threshold: 0.5 },
                 ..Default::default()
             };
@@ -814,7 +934,7 @@ mod offline {
             }
 
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
-            let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
+            let (segments, cluster_embeddings) = absorb_sliver_clusters_capped(segments, cluster_embeddings, speaker_cap.unwrap_or(MAX_SPEAKERS));
             Ok((segments, cluster_embeddings))
         })
         .await
@@ -848,6 +968,19 @@ pub fn spawn_after_save(host: std::sync::Arc<dyn Host>, pool: SqlitePool, meetin
 mod tests {
     use super::*;
     use crate::test_support::test_pool;
+
+    #[test]
+    fn long_takes_are_refused_by_device_memory_and_write_up_is_waited_for() {
+        let min = 60.0;
+        assert_eq!(gate(25.0 * min, Some(3800), false), Gate::Run);
+        assert_eq!(gate(35.0 * min, Some(3800), false), Gate::TooLong, "a 4 GB phone: 30 min");
+        assert_eq!(gate(50.0 * min, Some(5800), false), Gate::Run);
+        assert_eq!(gate(70.0 * min, Some(5800), false), Gate::TooLong, "a 6 GB phone: 60 min");
+        assert_eq!(gate(110.0 * min, Some(7600), false), Gate::Run);
+        assert_eq!(gate(130.0 * min, None, false), Gate::TooLong, "even a desktop has a cap");
+        assert_eq!(gate(10.0 * min, Some(7600), true), Gate::WaitForWriteUp);
+        assert_eq!(gate(500.0 * min, Some(7600), true), Gate::TooLong, "too long wins: it will never run");
+    }
 
     #[test]
     fn the_persons_count_is_used_and_auto_stays_auto() {
@@ -956,6 +1089,39 @@ mod tests {
         assert!(kept.iter().all(|c| *c < MAX_SPEAKERS as i32), "the ones with most speech survive");
         // Cluster 10 starts at 1000 s: the nearest kept cluster by start is 9 (starts at 900 s).
         assert!(segs.iter().any(|s| (s.0 - 1000.0).abs() < 0.1 && s.2 == 9));
+    }
+
+    #[test]
+    fn the_invitee_cap_is_the_invitees_plus_the_person_and_never_beats_a_chosen_number() {
+        assert_eq!(speaker_cap_from_invitees(None, 1), Some(2));
+        assert_eq!(speaker_cap_from_invitees(None, 2), Some(3));
+        assert_eq!(speaker_cap_from_invitees(None, 40), Some(MAX_SPEAKERS), "never above the app's own ceiling");
+        assert_eq!(speaker_cap_from_invitees(None, 0), None, "an event that lists nobody says nothing");
+        assert_eq!(speaker_cap_from_invitees(Some(4), 2), None, "the person's number wins");
+        assert_eq!(speaker_cap_from_invitees(Some(0), 2), Some(3), "zero is not a choice");
+    }
+
+    #[test]
+    fn a_two_invitee_cap_leaves_at_most_three_voices() {
+        // Five real speakers (none a sliver) in a meeting linked to a two-person event.
+        let mut segments: Vec<(f32, f32, i32)> = Vec::new();
+        for c in 0..5 {
+            let start = c as f32 * 200.0;
+            segments.push((start, start + 200.0 - c as f32 * 10.0, c));
+        }
+        let (segs, _) = absorb_sliver_clusters_capped(segments.clone(), HashMap::new(), 3);
+        let kept: HashSet<i32> = segs.iter().map(|s| s.2).collect();
+        assert_eq!(kept, HashSet::from([0, 1, 2]), "the three who spoke most stay");
+        // No cap behaves as before: all five stay.
+        let (segs, _) = absorb_sliver_clusters(segments, HashMap::new());
+        assert_eq!(segs.iter().map(|s| s.2).collect::<HashSet<_>>().len(), 5);
+    }
+
+    #[test]
+    fn a_cap_keeps_a_meeting_with_fewer_voices_than_the_cap() {
+        let segments = vec![(0.0f32, 500.0f32, 0i32), (500.0, 900.0, 1)];
+        let (segs, _) = absorb_sliver_clusters_capped(segments.clone(), HashMap::new(), 5);
+        assert_eq!(segs, segments, "a cap, not a target: people skip meetings");
     }
 
     #[test]

@@ -2,7 +2,7 @@ import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import type { VerifiedNotification, VerifiedTransaction } from "./entitlements.js";
 import { log } from "./log.js";
-import { productTierId, refundTopups, SUB_COLUMNS, subFromRow, type SubStatus, type Subscription } from "./tiers.js";
+import { hasAccess, productTierId, refundTopups, SUB_COLUMNS, subFromRow, type SubStatus, type Subscription } from "./tiers.js";
 
 type Db = { query: Pool["query"] };
 
@@ -64,6 +64,12 @@ export type BindResult =
   | { ok: true; subscription: Subscription }
   | { ok: false; reason: "bound_elsewhere" | "token_mismatch" };
 
+/** Another subscription of this account that currently gives access (either provider), other than `exceptOriginalTransactionId`. */
+export async function otherLiveSubscription(db: Db, accountId: string, exceptOriginalTransactionId: string | null, now: Date): Promise<Subscription | null> {
+  const { rows } = await db.query(`SELECT ${SUB_COLUMNS} FROM subscriptions WHERE account_id = $1 AND original_transaction_id <> $2`, [accountId, exceptOriginalTransactionId ?? ""]);
+  return rows.map(subFromRow).find((s) => hasAccess(s, now)) ?? null;
+}
+
 /**
  * PUT /v1/entitlements/apple: binds a verified transaction to the signed-in account (the product was already checked).
  * A subscription already known from notifications keeps the state they gave it (grace, refund) unless the transaction is a newer period.
@@ -83,6 +89,13 @@ export async function bindTransaction(pool: Pool, cfg: Config, accountId: string
     if (cur?.accountId && cur.accountId !== accountId) {
       await client.query("ROLLBACK");
       return { ok: false, reason: "bound_elsewhere" };
+    }
+    // One paid plan at a time is enforced BEFORE payment (Stripe checkout answers 409). Here the person has already been charged by StoreKit,
+    // so the transaction is bound anyway: refusing would leave someone who paid with nothing. The account's effective plan is the highest-ranked
+    // live subscription (tiers.standing), never the sum of both, and the double payment is logged for support (a refund is the remedy).
+    if (!tx.revoked && txEnd(tx) > now) {
+      const other = await otherLiveSubscription(client, accountId, tx.originalTransactionId, now);
+      if (other) log("warn", "double_subscription", { accountId, subscription: tx.originalTransactionId, provider: "apple", otherSubscription: other.originalTransactionId, otherProvider: other.provider, via: "bind" });
     }
     const fresh: Pick<Fields, "status" | "periodStart" | "periodEnd" | "productId" | "willRenew" | "nextProductId"> = {
       status: tx.revoked ? "revoked" : txEnd(tx) > now ? "active" : "expired",
@@ -240,6 +253,10 @@ export async function applyNotification(pool: Pool, cfg: Config, n: VerifiedNoti
       lastNotificationAt: n.signedDate,
     });
     if (!ok) log("warn", "apple_notification_owner_conflict", { type: n.type });
+    else if (accountId && status === "active") {
+      const other = await otherLiveSubscription(client, accountId, tx.originalTransactionId, now);
+      if (other) log("warn", "double_subscription", { accountId, subscription: tx.originalTransactionId, provider: "apple", otherSubscription: other.originalTransactionId, otherProvider: other.provider, via: "notification" });
+    }
     await client.query("COMMIT");
     return "applied";
   } catch (e) {

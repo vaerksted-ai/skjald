@@ -23,12 +23,18 @@ use std::time::Duration;
 use super::client::{client_builder, fail, network, SessionGuard};
 use super::processing::CloudError;
 use super::run::{TOKEN_KEY, URL_KEY};
+use crate::calendar::endpoints::Endpoints;
 use crate::settings::kv::{get_setting, set_setting};
 
 /// "session" when this module obtained the token by signing in, "static" for a pasted beta key.
 pub const KIND_KEY: &str = "cloud_token_kind";
 /// The last `/v1/me` answer, shown (as stale) while the service cannot be reached.
 pub const STATUS_CACHE_KEY: &str = "cloud_status_cache";
+
+/// The refresh token Google sent when this device signed in with Google. Kept here only so "Delete account" can
+/// revoke it; the service never sees it. Empty when the person did not sign in with Google on this device, or
+/// signed in before this existed.
+pub const GOOGLE_REFRESH_KEY: &str = "cloud_google_refresh_token";
 
 pub const KIND_SESSION: &str = "session";
 pub const KIND_STATIC: &str = "static";
@@ -363,7 +369,7 @@ fn apple_sign_in_body(identity_token: &str, raw_nonce: &str, authorization_code:
     body
 }
 
-/// `POST /v1/billing/checkout`: the address of a Stripe Checkout page for `tier` ("personal" or "business"), to open in
+/// `POST /v1/billing/checkout`: the address of a Stripe Checkout page for `tier` ("cloud39" or "cloud79"), to open in
 /// the browser. This is how a Mac, Windows or Linux install buys a plan (the iPhone uses the App Store). The service
 /// finds the price, collects the address for Danish VAT and records the subscription when Stripe tells it.
 pub async fn checkout_url(pool: &SqlitePool, tier: &str) -> Result<String, CloudError> {
@@ -436,6 +442,15 @@ pub async fn sign_in_google(pool: &SqlitePool, id_token: &str, raw_nonce: &str) 
     let body = json!({ "idToken": id_token, "rawNonce": raw_nonce, "platform": platform, "appVersion": env!("CARGO_PKG_VERSION") });
     let res = send(pool, Method::POST, "/v1/auth/google", Some(&body), false).await?;
     finish_sign_in(pool, res, "Google did not accept this sign-in. Try again.").await
+}
+
+/// Keeps the refresh token a Google sign-in returned (or forgets the old one when there is none), so account deletion can
+/// revoke it. Call it after `sign_in_google` succeeds. A failure to save is logged: the sign-in itself stands.
+pub async fn remember_google_refresh_token(pool: &SqlitePool, refresh_token: Option<&str>) {
+    let token = refresh_token.map(str::trim).unwrap_or("");
+    if let Err(e) = set_setting(pool, GOOGLE_REFRESH_KEY, token).await {
+        log::warn!("cloud: could not keep the Google key for deleting the account: {e}");
+    }
 }
 
 /// `POST /v1/auth/email/start`: the service emails a six-digit code and always answers 202.
@@ -539,6 +554,8 @@ pub async fn sign_out(pool: &SqlitePool) {
         }
     }
     let _ = clear_session(pool).await;
+    // Signing out is a person leaving: the Google key (kept only for deleting the account) goes with the session.
+    let _ = set_setting(pool, GOOGLE_REFRESH_KEY, "").await;
     // Sync pauses ("sign in to continue"); nothing is deleted. Does nothing unless sync was on.
     crate::sync::note_signed_out(pool).await;
 }
@@ -554,7 +571,16 @@ pub struct DeleteAccountResult {
 
 /// Asks the service to erase the account (`DELETE /v1/accounts/me`), then forgets the session. If
 /// the service cannot be asked, the session is forgotten anyway and the result says its copy remains.
+///
+/// If this device holds a Google refresh token (`remember_google_refresh_token`), it is revoked at Google too, so Skjald
+/// disappears from the person's Google account. Best effort, like Apple's on the service: a failure is logged and the
+/// deletion result is unchanged. That revoke also ends any calendar connection made with the same Google account.
 pub async fn delete_account(pool: &SqlitePool) -> DeleteAccountResult {
+    delete_account_with(pool, &Endpoints::default()).await
+}
+
+async fn delete_account_with(pool: &SqlitePool, endpoints: &Endpoints) -> DeleteAccountResult {
+    let google_key = get_setting(pool, GOOGLE_REFRESH_KEY).await.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
     let result = if stored_token(pool).await.is_none() {
         DeleteAccountResult { service_deleted: false, message: Some("You were not signed in.".into()) }
     } else if token_kind(pool).await.as_deref() != Some(KIND_SESSION) {
@@ -577,6 +603,12 @@ pub async fn delete_account(pool: &SqlitePool) -> DeleteAccountResult {
         }
     };
     let _ = clear_session(pool).await;
+    let _ = set_setting(pool, GOOGLE_REFRESH_KEY, "").await;
+    if let Some(key) = google_key {
+        if let Err(e) = crate::calendar::google::revoke_token(endpoints, &key).await {
+            log::info!("cloud: could not revoke Skjald's access at Google: {e}");
+        }
+    }
     // The service erased the account's synced data: stop syncing here and keep the local data. Does
     // nothing at all unless sync was on.
     crate::sync::stop_after_account_deleted(pool).await;
@@ -594,6 +626,7 @@ pub async fn clear_session(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 /// Clears everything this device holds about the connection, the service address too.
 pub async fn clear_local(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     clear_session(pool).await?;
+    set_setting(pool, GOOGLE_REFRESH_KEY, "").await?;
     set_setting(pool, URL_KEY, "").await
 }
 
@@ -1047,6 +1080,58 @@ mod tests {
         assert!(r.service_deleted && r.message.is_none());
         assert!(svc.lock().unwrap().deleted);
         assert!(stored_token(&pool).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn cloud_delete_account_revokes_the_google_key_the_device_kept() {
+        let (pool, _url, svc) = signed_in_pool().await;
+        // A mock Google that records the form body of each revoke call.
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let app = Router::new()
+            .route(
+                "/google/revoke",
+                post(|AxState(s): AxState<Arc<Mutex<Vec<String>>>>, body: String| async move {
+                    s.lock().unwrap().push(body);
+                    Code::OK
+                }),
+            )
+            .with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let google = Endpoints::mock(&format!("http://{}", listener.local_addr().unwrap()));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        remember_google_refresh_token(&pool, Some("g-refresh")).await;
+        let r = delete_account_with(&pool, &google).await;
+        assert!(r.service_deleted && svc.lock().unwrap().deleted);
+        assert_eq!(*seen.lock().unwrap(), vec!["token=g-refresh".to_string()], "the refresh token alone, no client id or secret");
+        assert_eq!(get_setting(&pool, GOOGLE_REFRESH_KEY).await.unwrap_or_default(), "", "the key is gone from the device");
+
+        // No key kept (an email or Apple sign-in, or one from before this): nothing is sent to Google.
+        let (pool, _url, _svc) = signed_in_pool().await;
+        let r = delete_account_with(&pool, &google).await;
+        assert!(r.service_deleted);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn cloud_google_refused_revoke_does_not_change_the_delete_result() {
+        let (pool, _url, _svc) = signed_in_pool().await;
+        remember_google_refresh_token(&pool, Some("g-refresh")).await;
+        let r = delete_account_with(&pool, &Endpoints::mock("http://127.0.0.1:1")).await;
+        assert!(r.service_deleted && r.message.is_none());
+        assert_eq!(get_setting(&pool, GOOGLE_REFRESH_KEY).await.unwrap_or_default(), "");
+    }
+
+    #[tokio::test]
+    async fn cloud_sign_out_forgets_the_google_key_and_a_new_sign_in_replaces_it() {
+        let (pool, _url, _svc) = signed_in_pool().await;
+        remember_google_refresh_token(&pool, Some(" g-old ")).await;
+        assert_eq!(get_setting(&pool, GOOGLE_REFRESH_KEY).await.as_deref(), Some("g-old"));
+        remember_google_refresh_token(&pool, None).await;
+        assert_eq!(get_setting(&pool, GOOGLE_REFRESH_KEY).await.unwrap_or_default(), "", "a sign-in with no key forgets the old one");
+        remember_google_refresh_token(&pool, Some("g-new")).await;
+        sign_out(&pool).await;
+        assert_eq!(get_setting(&pool, GOOGLE_REFRESH_KEY).await.unwrap_or_default(), "");
     }
 
     #[tokio::test]

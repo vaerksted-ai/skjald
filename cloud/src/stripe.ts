@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import { log } from "./log.js";
+import { otherLiveSubscription } from "./subscriptions.js";
 import { refundTopups, type SubStatus } from "./tiers.js";
 
 /**
@@ -125,9 +126,26 @@ export interface StripeCheckoutSession {
   amount_total?: number | null;
   currency?: string | null;
   metadata?: Record<string, string>;
+  consent?: { terms_of_service?: string | null } | null;
 }
 
 export const TOPUP_KIND = "cloud_topup";
+
+/** The version of the consent text below. Stored on the checkout session so a later change to the words can be told apart from this one. */
+export const CONSENT_VERSION = "withdrawal-2026-12";
+
+/**
+ * The checkbox at checkout (EU consumer rule for digital services that start at once): the buyer asks us to start now and accepts losing the
+ * right of withdrawal once the service has been fully provided. Stripe keeps the answer on the session (`consent.terms_of_service`), and
+ * the checkout cannot be paid without ticking it. Needs the terms URL set in the Stripe Dashboard too.
+ */
+export function consentFields(termsUrl: string): Record<string, string> {
+  return {
+    "consent_collection[terms_of_service]": "required",
+    "custom_text[terms_of_service_acceptance][message]": `I have read the [terms](${termsUrl}). I ask Skjald to start the service now, and I understand that I lose my right of withdrawal once the service has been fully provided.`,
+    "metadata[consent_version]": CONSENT_VERSION,
+  };
+}
 
 /** Words one top-up hour buys: the server's own rate, so an hour here is an hour of audio in the quota. */
 export const wordsPerTopupHour = (cfg: Pick<Config, "WORDS_PER_AUDIO_MINUTE">): number => Math.round(cfg.WORDS_PER_AUDIO_MINUTE * 60);
@@ -156,12 +174,25 @@ async function recordTopup(client: { query: Pool["query"] }, cfg: Config, sessio
   return "topup";
 }
 
-/** The part of a Charge we read for a refund. */
+/** The part of a Charge we read for a refund or a dispute. */
 export interface StripeCharge {
   id: string;
   payment_intent?: string | null;
+  customer?: string | null;
+  /** Unix seconds. */
+  created?: number;
   refunded?: boolean;
 }
+
+/** The part of a Dispute we read. A dispute names its charge, not its customer. */
+export interface StripeDispute {
+  id: string;
+  charge?: string | null;
+  payment_intent?: string | null;
+}
+
+/** What applyEvent needs of the Stripe client when a refund or a dispute must stop a subscription that keeps billing. */
+export type StripeSubscriptionCanceller = Pick<StripeClient, "cancelSubscription" | "getCharge">;
 
 /**
  * A fully refunded card payment takes its top-up hours off the balance. A partial refund is left alone (the customer keeps the hours
@@ -176,12 +207,50 @@ async function refundTopup(client: { query: Pool["query"] }, charge: StripeCharg
   return (await refundTopups(client, "payment_intent", charge.payment_intent)) > 0 ? "topup_refunded" : "ignored";
 }
 
+/**
+ * Ends the card subscription that this charge paid for: access stops now (status revoked, period_end = now, like an Apple REFUND) and the
+ * Stripe subscription is cancelled, because otherwise it keeps billing and its next customer.subscription.updated would switch access back on.
+ * Only the subscription whose CURRENT period the charge paid for (charged since a day before the period began): a refund of an old invoice
+ * must not end a plan that is paid up. Throws when Stripe cannot be reached, so the whole event rolls back and Stripe retries it.
+ */
+async function endSubscriptionAccess(client: { query: Pool["query"] }, stripe: StripeSubscriptionCanceller | undefined, customerId: string, chargedAtSec: number | undefined, now: Date): Promise<"subscription_ended" | "ignored"> {
+  const { rows } = await client.query(
+    `SELECT original_transaction_id FROM subscriptions s JOIN accounts a ON a.id = s.account_id
+     WHERE a.stripe_customer_id = $1 AND s.provider = 'stripe' AND s.status IN ('active','grace','billing_retry')
+       AND ($2::timestamptz IS NULL OR s.period_start - interval '1 day' <= $2) FOR UPDATE OF s`,
+    [customerId, chargedAtSec ? new Date(chargedAtSec * 1000) : null],
+  );
+  for (const r of rows) {
+    const id = r.original_transaction_id as string;
+    await client.query("UPDATE subscriptions SET status = 'revoked', will_renew = false, period_end = LEAST(period_end, $2), last_notification_at = GREATEST(COALESCE(last_notification_at, $2), $2), updated_at = now() WHERE original_transaction_id = $1", [id, now]);
+    // last_notification_at moves to now: a customer.subscription.updated created before the refund but delivered after it is then stale and cannot switch the plan back on.
+    if (stripe) {
+      try {
+        await stripe.cancelSubscription(id.replace(/^stripe:/, ""));
+      } catch (e) {
+        if (!(e instanceof StripeError && e.status === 404)) throw e; // already cancelled: done
+      }
+    }
+    else log("error", "stripe_subscription_not_cancelled", { id, reason: "no Stripe client; it will keep billing" });
+  }
+  return rows.length > 0 ? "subscription_ended" : "ignored";
+}
+
 /** Records one webhook event. Returns what happened, for the log. Safe to call twice with the same event. */
 export async function applyEvent(
   pool: Pool,
   cfg: Config,
   event: StripeEvent,
-): Promise<"duplicate" | "ignored" | "recorded" | "no_account" | "topup" | "topup_refunded" | "topup_partial_refund"> {
+  stripe?: StripeSubscriptionCanceller,
+  now = new Date(),
+): Promise<"duplicate" | "ignored" | "recorded" | "no_account" | "topup" | "topup_refunded" | "topup_partial_refund" | "subscription_ended" | "subscription_partial_refund"> {
+  // The charge a dispute names is looked up BEFORE a connection is taken: a slow Stripe call must not hold a pool client (and the row locks) open.
+  // A failure here throws before anything was recorded, so Stripe retries the event.
+  let disputeCharge: StripeCharge | undefined;
+  if (event.type === "charge.dispute.created") {
+    const d = event.data.object as unknown as StripeDispute;
+    if (d.charge && stripe) disputeCharge = await stripe.getCharge(d.charge);
+  }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -191,12 +260,37 @@ export async function applyEvent(
       return "duplicate";
     }
     if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-      const outcome = await recordTopup(client, cfg, event.data.object as unknown as StripeCheckoutSession);
+      const session = event.data.object as unknown as StripeCheckoutSession;
+      // Already paid, so it cannot be refused here; a session without the consent answer is made visible for a person to look at.
+      if (session.consent?.terms_of_service !== "accepted" && (session.mode === "subscription" || session.metadata?.kind === TOPUP_KIND)) {
+        log("warn", "checkout_without_consent", { session: session.id, mode: session.mode });
+      }
+      const outcome = await recordTopup(client, cfg, session);
       await client.query("COMMIT");
       return outcome;
     }
     if (event.type === "charge.refunded") {
-      const outcome = await refundTopup(client, event.data.object as unknown as StripeCharge);
+      const charge = event.data.object as unknown as StripeCharge;
+      let outcome: Awaited<ReturnType<typeof refundTopup>> | Awaited<ReturnType<typeof endSubscriptionAccess>> | "subscription_partial_refund" = await refundTopup(client, charge);
+      if (outcome === "ignored" && charge.customer) {
+        // Not a top-up: maybe a subscription payment. A full refund ends access; a partial one is a person's call (logged).
+        if (charge.refunded) outcome = await endSubscriptionAccess(client, stripe, charge.customer, charge.created, now);
+        else log("warn", "stripe_partial_refund", { charge: charge.id });
+      }
+      await client.query("COMMIT");
+      return outcome;
+    }
+    if (event.type === "charge.dispute.created") {
+      // A chargeback: the money is already taken back, so access ends at once (a won dispute does not bring it back by itself: a person re-grants).
+      const d = event.data.object as unknown as StripeDispute;
+      let outcome: "ignored" | "topup_refunded" | "subscription_ended" = "ignored";
+      if (d.payment_intent && (await refundTopups(client, "payment_intent", d.payment_intent)) > 0) outcome = "topup_refunded";
+      else if (d.charge) {
+        const charge = disputeCharge;
+        if (charge?.customer) outcome = await endSubscriptionAccess(client, stripe, charge.customer, charge.created, now);
+        else if (!stripe) log("error", "stripe_dispute_unresolved", { dispute: d.id, reason: "no Stripe client" });
+      }
+      log("warn", "stripe_dispute", { dispute: d.id, outcome });
       await client.query("COMMIT");
       return outcome;
     }
@@ -237,6 +331,11 @@ export async function applyEvent(
        WHERE subscriptions.last_notification_at IS NULL OR subscriptions.last_notification_at <= EXCLUDED.last_notification_at`,
       [accountId, f.originalTransactionId, f.productId, f.tierId, f.status, f.originalPurchaseDate, f.periodStart, f.periodEnd, f.willRenew, f.environment, new Date(event.created * 1000)],
     );
+    // The webhook cannot refuse a payment that already happened: say so loudly, so a person can refund the duplicate.
+    if (f.status === "active") {
+      const other = await otherLiveSubscription(client, accountId, f.originalTransactionId, new Date());
+      if (other) log("warn", "double_subscription", { accountId, subscription: f.originalTransactionId, provider: "stripe", otherSubscription: other.originalTransactionId, otherProvider: other.provider, via: "stripe_webhook" });
+    }
     await client.query("COMMIT");
     return "recorded";
   } catch (e) {
@@ -260,6 +359,8 @@ export class StripeClient {
       method,
       headers: { Authorization: `Bearer ${this.key}`, ...(method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
       body: method === "POST" && form ? new URLSearchParams(form).toString() : undefined,
+      // A slow Stripe must not hold a database connection for ever (the cancel call runs inside a webhook transaction).
+      signal: AbortSignal.timeout(10_000),
     });
     const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string } } & T;
     if (!res.ok) {
@@ -298,7 +399,7 @@ export class StripeClient {
    * A subscription Checkout. Danish VAT is Stripe Tax's job: the prices are VAT-inclusive, the address is collected, and a business
    * can enter its VAT number (reverse charge). `customer_update` is what lets Stripe Tax save the address on an existing customer.
    */
-  async createCheckout(opts: { customerId: string; priceId: string; accountId: string; successUrl: string; cancelUrl: string }): Promise<string> {
+  async createCheckout(opts: { customerId: string; priceId: string; accountId: string; successUrl: string; cancelUrl: string; termsUrl: string }): Promise<string> {
     const r = await this.call<{ url: string }>("POST", "/v1/checkout/sessions", {
       mode: "subscription",
       customer: opts.customerId,
@@ -306,6 +407,8 @@ export class StripeClient {
       "line_items[0][price]": opts.priceId,
       "line_items[0][quantity]": "1",
       "subscription_data[metadata][account_id]": opts.accountId,
+      "subscription_data[metadata][consent_version]": CONSENT_VERSION,
+      ...consentFields(opts.termsUrl),
       success_url: opts.successUrl,
       cancel_url: opts.cancelUrl,
       "automatic_tax[enabled]": "true",
@@ -322,7 +425,7 @@ export class StripeClient {
    * A one-time Checkout for extra Cloud hours. The price (one hour) comes from Stripe by its lookup key, so the amount and whether it
    * includes VAT are set there. The hours and the account ride in the metadata, which the webhook reads when the payment has gone through.
    */
-  async createTopupCheckout(opts: { customerId: string; priceId: string; accountId: string; hours: number; successUrl: string; cancelUrl: string }): Promise<string> {
+  async createTopupCheckout(opts: { customerId: string; priceId: string; accountId: string; hours: number; successUrl: string; cancelUrl: string; termsUrl: string }): Promise<string> {
     const r = await this.call<{ url: string }>("POST", "/v1/checkout/sessions", {
       mode: "payment",
       customer: opts.customerId,
@@ -332,6 +435,7 @@ export class StripeClient {
       "metadata[kind]": TOPUP_KIND,
       "metadata[account_id]": opts.accountId,
       "metadata[hours]": String(opts.hours),
+      ...consentFields(opts.termsUrl),
       success_url: opts.successUrl,
       cancel_url: opts.cancelUrl,
       "automatic_tax[enabled]": "true",
@@ -342,6 +446,20 @@ export class StripeClient {
       allow_promotion_codes: "false",
     });
     return r.url;
+  }
+
+  /** A charge, to learn whose it is (a dispute names only the charge). */
+  async getCharge(chargeId: string): Promise<StripeCharge> {
+    return this.call<StripeCharge>("GET", `/v1/charges/${encodeURIComponent(chargeId)}`);
+  }
+
+  /** Stops a subscription now (a refund or a chargeback ended access: it must not bill again). Already cancelled counts as done. */
+  async cancelSubscription(subscriptionId: string): Promise<void> {
+    try {
+      await this.call("DELETE", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`);
+    } catch (e) {
+      if (!(e instanceof StripeError && e.status === 404)) throw e;
+    }
   }
 
   async createPortal(customerId: string, returnUrl: string): Promise<string> {

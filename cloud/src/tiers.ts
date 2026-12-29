@@ -1,6 +1,10 @@
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
+import { createHash } from "node:crypto";
 import { periodFor } from "./quota.js";
+
+/** A pool or a single checked-out connection: standing() can run on either, so a caller holding a lock can keep every query on its own connection. */
+export type Queryable = { query: Pool["query"] };
 
 export interface Tier {
   id: string;
@@ -52,8 +56,18 @@ export const subFromRow = (r: any): Subscription => ({
   provider: r.provider === "stripe" ? "stripe" : "apple",
 });
 
-/** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended. Refunds end it at once (period_end is set to the refund time). */
-export const hasAccess = (s: Subscription, now: Date): boolean => (s.status === "active" || s.status === "grace") && s.periodEnd > now;
+/**
+ * How long past its period end a paid, still-renewing subscription keeps access (hours). A renewal notice (Apple's DID_RENEW, Stripe's
+ * subscription.updated) can arrive after the old period ended (a retry, our outage): without this a paying customer gets `no_plan` meanwhile.
+ * Only `active` + `willRenew`: a cancelled, expired, refunded or billing-retry subscription gets no extra time. Mirrored in SQL by RENEWAL_TOLERANCE_SQL.
+ * The reconcile is the renewal itself: the notice, or the app's next PUT /v1/entitlements/apple, writes the new period and this stops mattering.
+ */
+export const RENEWAL_TOLERANCE_HOURS = 48;
+export const RENEWAL_TOLERANCE_SQL = `CASE WHEN status = 'active' AND will_renew THEN interval '${RENEWAL_TOLERANCE_HOURS} hours' ELSE interval '0' END`;
+const toleranceMs = (s: Subscription): number => (s.status === "active" && s.willRenew ? RENEWAL_TOLERANCE_HOURS * 3600_000 : 0);
+
+/** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended (a renewing one gets RENEWAL_TOLERANCE_HOURS extra). Refunds end it at once (period_end is set to the refund time). */
+export const hasAccess = (s: Subscription, now: Date): boolean => (s.status === "active" || s.status === "grace") && s.periodEnd.getTime() + toleranceMs(s) > now.getTime();
 
 /** The tier an Apple product buys, from APPLE_PRODUCT_TIERS. Undefined: the product is not ours to sell. */
 export function productTierId(cfg: Pick<Config, "APPLE_PRODUCT_TIERS">, productId: string): string | undefined {
@@ -67,7 +81,10 @@ export function productTierId(cfg: Pick<Config, "APPLE_PRODUCT_TIERS">, productI
   return typeof v === "string" ? v : undefined;
 }
 
-export async function loadTiers(pool: Pool): Promise<Map<string, Tier>> {
+/** Key of an Apple identity in trial_spent: a hash, so the table holds no Apple id. */
+export const appleSubHash = (sub: string): string => createHash("sha256").update(`trial|${sub}`).digest("hex");
+
+export async function loadTiers(pool: Queryable): Promise<Map<string, Tier>> {
   const { rows } = await pool.query("SELECT id, name, words_per_period, rank FROM tiers WHERE active ORDER BY rank");
   return new Map(rows.map((r) => [r.id as string, { id: r.id, name: r.name, wordsPerPeriod: Number(r.words_per_period), rank: r.rank }]));
 }
@@ -108,7 +125,7 @@ export function isEnterpriseEmail(cfg: Pick<Config, "ENTERPRISE_EMAIL_DOMAINS">,
 }
 
 /** The organization whose live contract covers this email's domain, if any. */
-export async function organizationFor(pool: Pool, email: string | null | undefined, now: Date): Promise<{ id: string; name: string; poolWords: number; contractEnd: Date | null } | null> {
+export async function organizationFor(pool: Queryable, email: string | null | undefined, now: Date): Promise<{ id: string; name: string; poolWords: number; contractEnd: Date | null } | null> {
   const at = email ? email.lastIndexOf("@") : -1;
   if (at < 0) return null;
   const { rows } = await pool.query(
@@ -120,10 +137,15 @@ export async function organizationFor(pool: Pool, email: string | null | undefin
   return r ? { id: r.id, name: r.name, poolWords: Number(r.pool_words), contractEnd: r.contract_end } : null;
 }
 
-const RESERVED_SQL = "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)";
+/**
+ * Jobs that hold a reservation: in flight, or `receiving` (the words are reserved before the upload is accepted, see usage.reserveJob;
+ * a receiving row older than an hour is an upload that died with its server and holds nothing).
+ */
+const HOLDING = "(status IN ('queued','transcribing','writing') OR (status = 'receiving' AND created_at > now() - interval '1 hour'))";
+const RESERVED_SQL = `SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND ${HOLDING} AND ($2::uuid IS NULL OR id <> $2)`;
 
 /** Words that count against an account right now: this is the one place the rule lives. */
-export async function standing(pool: Pool, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
+export async function standing(pool: Queryable, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
   const tiers = await loadTiers(pool);
   const enterprise = tiers.get(ENTERPRISE_TIER_ID);
   if (enterprise) {
@@ -158,7 +180,7 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
     .filter((s) => hasAccess(s, now) && s.tierId && tiers.has(s.tierId))
     .sort((a, b) => tiers.get(b.tierId!)!.rank - tiers.get(a.tierId!)!.rank || b.periodEnd.getTime() - a.periodEnd.getTime());
   const reservedQ = await pool.query(
-    "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)",
+    `SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND ${HOLDING} AND ($2::uuid IS NULL OR id <> $2)`,
     [accountId, excludeJobId ?? null],
   );
   const reservedWords = Number(reservedQ.rows[0].n);
@@ -166,7 +188,11 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
   if (live[0]) {
     const sub = live[0];
     const tier = tiers.get(sub.tierId!)!;
-    const win = periodFor(sub.originalPurchaseDate, now);
+    // The window follows the BILLING period (period_start = the current paid period's start), not the first purchase: Apple keeps the original
+    // transaction when someone lapses and returns, and the allowance must restart on the day they pay again. While a late renewal is awaited
+    // (now past period_end, inside the tolerance) the window stays the last one instead of rolling over to a fresh allowance.
+    const at = now < sub.periodEnd ? now : new Date(Math.max(sub.periodStart.getTime(), sub.periodEnd.getTime() - 1));
+    const win = periodFor(sub.periodStart, at);
     // Words taken from the top-up balance do not count against the plan's own allowance: they are paid for twice otherwise.
     const u = await pool.query("SELECT COALESCE(sum(words - from_topup),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
     const bal = await pool.query(
@@ -176,9 +202,14 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
     const topupWords = Math.max(0, Number(bal.rows[0].n));
     return { mode: "plan", tier, subscription: sub, limitWords: tier.wordsPerPeriod + topupWords, usedWords: Number(u.rows[0].n), reservedWords, periodStart: win.start, periodEnd: win.end, trialWordsLeft: null, topupWords };
   }
-  const trialLimit = cfg.TRIAL_WORDS ?? tiers.get("trial")?.wordsPerPeriod ?? 0;
+  // The trial: the `trial` tier's words (27,000, 3 hours), once per Sign in with Apple account. An account with no Apple identity (email code, Google)
+  // gets none, otherwise it can be farmed with throwaway addresses. TRIAL_WORDS set is an operator override (testers, or 0 for no trial) and applies to everyone.
+  const who = await pool.query("SELECT apple_sub FROM accounts WHERE id = $1", [accountId]);
+  const appleSub: string | null = who.rows[0]?.apple_sub ?? null;
+  const trialLimit = cfg.TRIAL_WORDS ?? (appleSub ? (tiers.get("trial")?.wordsPerPeriod ?? 0) : 0);
   const u = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND on_trial", [accountId]);
-  const used = Number(u.rows[0].n);
+  const spent = appleSub ? await pool.query("SELECT words FROM trial_spent WHERE apple_sub_hash = $1", [appleSubHash(appleSub)]) : null;
+  const used = Number(u.rows[0].n) + Number(spent?.rows[0]?.words ?? 0);
   const last = subs.sort((a, b) => b.periodEnd.getTime() - a.periodEnd.getTime())[0] ?? null;
   return { mode: "trial", tier: null, subscription: last, limitWords: trialLimit, usedWords: used, reservedWords, periodStart: null, periodEnd: null, trialWordsLeft: Math.max(0, trialLimit - used) };
 }

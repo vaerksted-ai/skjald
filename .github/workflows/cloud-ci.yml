@@ -82,6 +82,7 @@ jobs:
           docker run -d --name api --network ci -p 8787:8787 \
             -e DATABASE_URL=postgres://postgres:ci@pg:5432/postgres \
             -e OPENROUTER_API_KEY=ci -e API_KEYS=ci:ci -e METRICS_PORT=0 \
+            -e IP_HASH_SALT=ci-smoke-salt-0123456789abcdef -e ALLOW_NON_EU_PROCESSING=1 \
             skjald-cloud:ci
           ok=0
           for i in $(seq 1 30); do
