@@ -252,6 +252,18 @@ impl MeetingsRepository {
         Ok(result.rows_affected() == 1)
     }
 
+    /// Folders of the meetings whose speaker separation was cut off. Their temporary call audio is
+    /// kept at launch so the resumed run can still split mic from call.
+    pub async fn interrupted_diarization_folders(pool: &SqlitePool) -> Result<Vec<String>, SqlxError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT folder_path FROM meetings WHERE diarization_status = 'running' AND folder_path IS NOT NULL AND deleted_at IS NULL",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows.into_iter().map(|(folder,)| folder).collect())
+    }
+
     /// Flips any meeting stuck at `running` to `failed` at app startup,
     /// mirroring `transient_sink::sweep_stale_transient_files` -- covers a
     /// crash/quit mid-diarization so the column can never be silently stuck
@@ -472,6 +484,28 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_interrupted_meetings_report_their_folder() {
+        let pool = test_pool().await;
+        for (id, status) in [("cut-off", "running"), ("done", "completed"), ("binned", "running")] {
+            insert_meeting_with_status(&pool, id, status).await;
+            sqlx::query("UPDATE meetings SET folder_path = ? WHERE id = ?")
+                .bind(format!("/recordings/{id}"))
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE meetings SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = 'binned'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let folders = MeetingsRepository::interrupted_diarization_folders(&pool).await.unwrap();
+
+        assert_eq!(folders, vec!["/recordings/cut-off".to_string()]);
     }
 
     async fn diarization_status_of(pool: &SqlitePool, id: &str) -> String {

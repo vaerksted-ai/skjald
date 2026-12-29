@@ -643,12 +643,6 @@ pub fn run() {
             // Set models directory to use app_data_dir (unified storage location)
             whisper_engine::commands::set_models_directory(&_app.handle());
 
-            // Phase 3: clear any stale mic/system-only transient diarization audio left
-            // behind by a crash or forced shutdown during a previous session.
-            if let Ok(app_data_dir) = _app.path().app_data_dir() {
-                audio::transient_sink::sweep_stale_transient_files(&app_data_dir);
-            }
-
             // Initialize Whisper engine on startup
             tauri::async_runtime::spawn(async {
                 if let Err(e) = whisper_engine::commands::whisper_init().await {
@@ -701,6 +695,27 @@ pub fn run() {
                 database::setup::initialize_database_on_startup(&_app.handle()).await
             })
             .expect("Failed to initialize database");
+
+            // Phase 3: clear any stale mic/system-only transient diarization audio left behind by
+            // a crash or forced shutdown. Meetings still marked as being processed keep theirs,
+            // since they are resumed below. Needs the database, and must run before the status is
+            // reconciled and before a new recording can write here.
+            if let Ok(app_data_dir) = _app.path().app_data_dir() {
+                let mut keep = std::collections::HashSet::new();
+                if let Some(app_state) = _app.try_state::<state::AppState>() {
+                    match tauri::async_runtime::block_on(
+                        database::repositories::meeting::MeetingsRepository::interrupted_diarization_folders(
+                            app_state.db_manager.pool(),
+                        ),
+                    ) {
+                        Ok(folders) => keep.extend(folders.iter().filter_map(|f| {
+                            std::path::Path::new(f).file_name()?.to_str().map(str::to_string)
+                        })),
+                        Err(e) => log::error!("Failed to list interrupted speaker separations: {}", e),
+                    }
+                }
+                audio::transient_sink::sweep_stale_transient_files(&app_data_dir, &keep);
+            }
 
             // Resume any webhook deliveries left pending from a previous session
             // (crash-safe retry resume). No-op on first launch, where AppState
