@@ -19,7 +19,7 @@ import SwiftUI
 /// While `PlanConfig.sheetSellsPlans` is off the sheet sells nothing: it says on-device use is free with no limit and Cloud is
 /// optional and in early access, and the rows, prices and Subscribe button below are not shown.
 ///
-/// Cloud 29 is picked when the sheet opens. Both plans need an account, so signed out the button is Apple's "Continue with Apple".
+/// Cloud 39 is picked when the sheet opens. Both plans need an account, so signed out the button is Apple's "Continue with Apple".
 struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -27,7 +27,7 @@ struct PlanSheet: View {
     @ObservedObject private var plans = PlanModel.shared
     @ObservedObject private var allowance = MeetingAllowance.shared
 
-    @State private var picked: SkjaldTier = .cloud29
+    @State private var picked: SkjaldTier = .cloud39
     @State private var signedIn = false
     /// What the service granted for free, once signed in (`PlanLogic.freeAllowanceLine`); nil says nothing.
     @State private var freeLine: String?

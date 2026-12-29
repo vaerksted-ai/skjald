@@ -3,7 +3,7 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "60",
+      "displayPrice": "70",
       "familyShareable": false,
       "internalID": "6820000007",
       "localizations": [
@@ -74,31 +74,31 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "59",
+          "displayPrice": "79",
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "6820000006",
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "9 hours of Skjald Cloud a month, with webhooks and integrations",
-              "displayName": "Cloud 59",
+              "description": "14 hours of Skjald Cloud a month",
+              "displayName": "Cloud 79",
               "locale": "en_US"
             },
             {
-              "description": "9 timers Skjald Cloud om måneden, med webhooks og integrationer",
-              "displayName": "Cloud 59",
+              "description": "14 timers Skjald Cloud om måneden",
+              "displayName": "Cloud 79",
               "locale": "da_DK"
             },
             {
-              "description": "9 timmar Skjald Cloud i månaden, med webhooks och integrationer",
-              "displayName": "Cloud 59",
+              "description": "14 timmar Skjald Cloud i månaden",
+              "displayName": "Cloud 79",
               "locale": "sv_SE"
             }
           ],
           "productID": "3006",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Cloud 59",
+          "referenceName": "Cloud 79",
           "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []
@@ -106,31 +106,31 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "29",
+          "displayPrice": "39",
           "familyShareable": false,
           "groupNumber": 3,
           "internalID": "6820000005",
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "4 hours of Skjald Cloud a month, with webhooks and integrations",
-              "displayName": "Cloud 29",
+              "description": "6 hours of Skjald Cloud a month",
+              "displayName": "Cloud 39",
               "locale": "en_US"
             },
             {
-              "description": "4 timers Skjald Cloud om måneden, med webhooks og integrationer",
-              "displayName": "Cloud 29",
+              "description": "6 timers Skjald Cloud om måneden",
+              "displayName": "Cloud 39",
               "locale": "da_DK"
             },
             {
-              "description": "4 timmar Skjald Cloud i månaden, med webhooks och integrationer",
-              "displayName": "Cloud 29",
+              "description": "6 timmar Skjald Cloud i månaden",
+              "displayName": "Cloud 39",
               "locale": "sv_SE"
             }
           ],
           "productID": "3005",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Cloud 29",
+          "referenceName": "Cloud 39",
           "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []

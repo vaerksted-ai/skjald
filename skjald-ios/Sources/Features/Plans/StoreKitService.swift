@@ -2,7 +2,7 @@ import Foundation
 import StoreKit
 import UIKit
 
-/// StoreKit 2 for the Skjald subscriptions (Cloud 29 and Cloud 59) (the Tauri app's `tauri-plugin-storekit`, without the
+/// StoreKit 2 for the Skjald subscriptions (Cloud 39 and Cloud 79) (the Tauri app's `tauri-plugin-storekit`, without the
 /// IPC). Only `.verified` results are ever treated as entitled, and only verified transactions are
 /// finished. Verification is StoreKit's on-device JWS check; the signed transaction is also handed to
 /// Skjald Cloud, which verifies it against Apple's roots.
@@ -75,7 +75,7 @@ enum StoreKitService {
 
     // MARK: Top-up (a consumable)
 
-    /// The store's own localized price of one top-up pack ("60,00 kr."), nil when the store does not know the product.
+    /// The store's own localized price of one top-up pack ("70,00 kr."), nil when the store does not know the product.
     static func topupPrice() async -> String? {
         guard let products = try? await Product.products(for: [PlanConfig.topupProductID]) else { return nil }
         return products.first?.displayPrice

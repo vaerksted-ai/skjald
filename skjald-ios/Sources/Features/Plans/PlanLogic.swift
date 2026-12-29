@@ -4,22 +4,22 @@ import Foundation
 /// no StoreKit and no UIKit, so `scripts/test-plans.sh` runs them on the Mac.
 ///
 /// Skjald has four plans. **Free** needs no account and no purchase: everything is processed on the device, with no
-/// limit on meetings (see `MeetingRules`). **Cloud 29**, **Cloud 59** and **Cloud Unlimited** are auto-renewing monthly
+/// limit on meetings (see `MeetingRules`). **Cloud 39**, **Cloud 79** and **Cloud Unlimited** are auto-renewing monthly
 /// subscriptions in one App Store Connect group ("Skjald Cloud Subscriptions"); they add Cloud processing, webhooks and
 /// integrations, and differ in the hours of Cloud a month. Cloud Unlimited reads as unlimited everywhere in the app (no hour
 /// count, no meter); its fair-use line of 60 hours a month is in the terms and is enforced by the service. The plan is whichever of them StoreKit reports a verified, active entitlement for. The entitlement is
 /// checked on the device (StoreKit 2's JWS verification); the service learns of it from the signed transaction.
 enum SkjaldTier: String, CaseIterable, Equatable {
-    case cloud29, cloud59, cloudUnlimited
+    case cloud39, cloud79, cloudUnlimited
 
     /// The App Store product id, as in App Store Connect (Skjald > Subscriptions). It must match
     /// `Skjald.storekit` for local testing, and the cloud service maps it to a usage tier in `APPLE_PRODUCT_TIERS`
-    /// (`{"3005":"cloud29","3006":"cloud59","3007":"cloudunlimited"}`). 3007 is Cloud Unlimited (149 kr) as created
+    /// (`{"3005":"cloud39","3006":"cloud79","3007":"cloudunlimited"}`). 3007 is Cloud Unlimited (149 kr) as created
     /// in App Store Connect (not yet submitted).
     var productID: String {
         switch self {
-        case .cloud29: return "3005"
-        case .cloud59: return "3006"
+        case .cloud39: return "3005"
+        case .cloud79: return "3006"
         case .cloudUnlimited: return "3007"
         }
     }
@@ -27,8 +27,8 @@ enum SkjaldTier: String, CaseIterable, Equatable {
     /// The name in App Store Connect and on the sheet, the same in all three languages.
     var name: String {
         switch self {
-        case .cloud29: return "Cloud 29"
-        case .cloud59: return "Cloud 59"
+        case .cloud39: return "Cloud 39"
+        case .cloud79: return "Cloud 79"
         case .cloudUnlimited: return "Cloud Unlimited"
         }
     }
@@ -36,17 +36,17 @@ enum SkjaldTier: String, CaseIterable, Equatable {
     /// The plan one step up; nil for Cloud Unlimited, the top.
     var next: SkjaldTier? {
         switch self {
-        case .cloud29: return .cloud59
-        case .cloud59: return .cloudUnlimited
+        case .cloud39: return .cloud79
+        case .cloud79: return .cloudUnlimited
         case .cloudUnlimited: return nil
         }
     }
 
-    /// Higher is more: Cloud 59 includes what Cloud 29 does, and Cloud Unlimited what Cloud 59 does.
+    /// Higher is more: Cloud 79 includes what Cloud 39 does, and Cloud Unlimited what Cloud 79 does.
     var rank: Int {
         switch self {
-        case .cloud29: return 1
-        case .cloud59: return 2
+        case .cloud39: return 1
+        case .cloud79: return 2
         case .cloudUnlimited: return 3
         }
     }
@@ -84,7 +84,7 @@ enum StartOutcome: Equatable {
 }
 
 struct PlanState: Equatable {
-    enum Kind: Equatable { case free, cloud29, cloud59, cloudUnlimited }
+    enum Kind: Equatable { case free, cloud39, cloud79, cloudUnlimited }
     var kind: Kind
     /// The local day (`YYYY-MM-DD`) the paid period ends.
     var renewsOn: String?
@@ -96,14 +96,14 @@ struct PlanState: Equatable {
 
     var isPaid: Bool { kind != .free }
 
-    /// "Free", "Cloud 29", "Cloud 59" or "Cloud Unlimited".
+    /// "Free", "Cloud 39", "Cloud 79" or "Cloud Unlimited".
     var name: String { tier?.name ?? "Free" }
 
     var tier: SkjaldTier? {
         switch kind {
         case .free: return nil
-        case .cloud29: return .cloud29
-        case .cloud59: return .cloud59
+        case .cloud39: return .cloud39
+        case .cloud79: return .cloud79
         case .cloudUnlimited: return .cloudUnlimited
         }
     }
@@ -111,8 +111,8 @@ struct PlanState: Equatable {
     /// The plan a tier gives.
     static func kind(of tier: SkjaldTier) -> Kind {
         switch tier {
-        case .cloud29: return .cloud29
-        case .cloud59: return .cloud59
+        case .cloud39: return .cloud39
+        case .cloud79: return .cloud79
         case .cloudUnlimited: return .cloudUnlimited
         }
     }
