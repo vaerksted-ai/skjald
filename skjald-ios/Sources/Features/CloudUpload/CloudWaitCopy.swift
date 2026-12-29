@@ -61,7 +61,7 @@ enum CloudWaitCopy {
         return "\(base) (\(size))"
     }
 
-    /// The Processing page for a waiting take.
+    /// The Processing page for a waiting take. `unlimited`: the person holds Cloud Unlimited, whose page never counts hours.
     struct Page: Equatable {
         var eyebrow: String
         var title: String
@@ -70,7 +70,7 @@ enum CloudWaitCopy {
         var planButton: String?
     }
 
-    static func page(_ reason: CloudWaitReason, device: String) -> Page {
+    static func page(_ reason: CloudWaitReason, device: String, unlimited: Bool = false) -> Page {
         let safe = "Your recording is safe on this \(device)."
         switch reason {
         case .offline:
@@ -79,6 +79,10 @@ enum CloudWaitCopy {
         case .noPlan:
             return Page(eyebrow: "Waiting for Skjald Cloud", title: "Skjald Cloud needs a plan.",
                         message: "\(safe) It goes to Skjald Cloud once you have a plan. Nothing is deleted.", planButton: "See plans")
+        case .quota where unlimited:
+            // Cloud Unlimited reads as unlimited: no hours named, no bigger plan, no button to a plan.
+            return Page(eyebrow: "Waiting for Skjald Cloud", title: "Skjald Cloud is paused for now.",
+                        message: "\(safe) It goes to Skjald Cloud when it is back, or you can write it up on the \(device). Nothing is deleted.", planButton: nil)
         case .quota:
             return Page(eyebrow: "Waiting for Skjald Cloud", title: "This month's hours are used.",
                         message: "\(safe) It goes to Skjald Cloud when your hours start over, or sooner with a bigger plan. Nothing is deleted.",

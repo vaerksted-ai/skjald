@@ -33,9 +33,11 @@ enum PlanCopy {
         return [strings.point1, fill(strings.point2, ["hours": "\(PlanConfig.retentionHours)"]), strings.point3]
     }
 
-    /// plan_row_hours: "4 hours a month", the one unit on every row.
+    /// plan_row_hours: "6 hours a month", the one unit on every row.
+    /// Cloud Unlimited has no hours on its row: it says "Unlimited".
     static func hoursLine(_ tier: SkjaldTier, language: Language = current) -> String {
-        fill(table[language]!.hours, ["hours": "\(PlanConfig.hours(for: tier))"])
+        if tier.isUnlimited { return table[language]!.unlimited }
+        return fill(table[language]!.hours, ["hours": "\(PlanConfig.hours(for: tier))"])
     }
 
     /// plan_row_price: the store's own price with VAT said, "29,00 kr./month incl. VAT" in the store's form.
@@ -43,7 +45,7 @@ enum PlanCopy {
         fill(table[language]!.priceLine, ["price": price])
     }
 
-    /// What a row reads aloud: "Cloud 29, 29,00 kr. a month incl. VAT, 4 hours a month".
+    /// What a row reads aloud: "Cloud 39, 39,00 kr. a month incl. VAT, 6 hours a month".
     static func rowSpoken(_ tier: SkjaldTier, price: String?, language: Language = current) -> String {
         let cost = price.map { priceLine($0, language: language) } ?? table[language]!.notForSale
         return "\(tier.name), \(cost), \(hoursLine(tier, language: language))"
@@ -101,7 +103,7 @@ enum PlanCopy {
 
     static func topupTitle(language: Language = current) -> String { table[language]!.topupTitle }
 
-    /// "10 extra hours, 60,00 kr., incl. VAT. They carry over and are used once your plan's hours are gone."
+    /// "10 extra hours, 70,00 kr., incl. VAT. They carry over and are used once your plan's hours are gone."
     static func topupLine(price: String, language: Language = current) -> String {
         fill(table[language]!.topupLine, ["hours": "\(PlanConfig.topupHours)", "price": price])
     }
@@ -132,32 +134,35 @@ enum PlanCopy {
     // MARK: The paywalls (shown when a take is started, never during one)
 
     /// paywall_free_over and paywall_month_over: the dialog's title.
-    static func paywallTitle(_ reason: MeetingGate.Reason, language: Language = current) -> String {
+    static func paywallTitle(_ reason: MeetingGate.Reason, tier: SkjaldTier? = nil, language: Language = current) -> String {
         let strings = table[language]!
-        return reason == .freeUsed ? strings.freeOverTitle : strings.monthOverTitle
+        if reason == .freeUsed { return strings.freeOverTitle }
+        return tier?.isUnlimited == true ? strings.monthOverTitleUnlimited : strings.monthOverTitle
     }
 
     /// The dialog's text. The month one says when the count resets, and names the Cloud hours of the plan that is used up (`tier`;
-    /// Cloud 29 when none is given). Not shown: the gate never closes.
+    /// Cloud 39 when none is given). Not shown: the gate never closes.
     static func paywallBody(_ reason: MeetingGate.Reason, resets: Date?, tier: SkjaldTier? = nil, language: Language = current, timeZone: TimeZone = .current) -> String {
         let strings = table[language]!
         guard reason == .periodUsed else { return strings.freeOverBody }
         let date = resets.map { dateLabel($0, language: language, timeZone: timeZone) } ?? ""
-        return fill(strings.monthOverBody, ["limit": "\(PlanConfig.hours(for: tier ?? .cloud29))", "date": date])
+        // Cloud Unlimited reads as unlimited: no hour count, no bigger plan, only when Cloud is back.
+        if tier?.isUnlimited == true { return fill(strings.monthOverBodyUnlimited, ["date": date]) }
+        return fill(strings.monthOverBody, ["limit": "\(PlanConfig.hours(for: tier ?? .cloud39))", "date": date])
     }
 
-    /// Whether the dialog has a button that leads to a plan: after the free meetings and after Cloud 29's month it
-    /// does. Cloud 59 is the top, so its dialog shows only the reset date and "OK".
+    /// Whether the dialog has a button that leads to a plan: after the free meetings and after Cloud 39's or Cloud 79's month it
+    /// does. Cloud Unlimited is the top, so its dialog shows only the reset date and "OK".
     static func offersUpgrade(_ reason: MeetingGate.Reason, tier: SkjaldTier?) -> Bool {
-        reason == .freeUsed || (tier ?? .cloud29).next != nil
+        reason == .freeUsed || (tier ?? .cloud39).next != nil
     }
 
-    /// "View plans" after the free meetings, "Upgrade to Cloud 59" (the plan one step up), "OK" for
-    /// Cloud 59, which has nothing above it.
+    /// "View plans" after the free meetings, "Upgrade to Cloud 79" (the plan one step up), "OK" for
+    /// Cloud Unlimited, which has nothing above it.
     static func paywallAction(_ reason: MeetingGate.Reason, tier: SkjaldTier? = nil, language: Language = current) -> String {
         let strings = table[language]!
         if reason == .freeUsed { return strings.viewPlans }
-        guard let next = (tier ?? .cloud29).next else { return strings.ok }
+        guard let next = (tier ?? .cloud39).next else { return strings.ok }
         return fill(strings.upgrade, ["next_plan": next.name])
     }
 
@@ -196,11 +201,11 @@ enum PlanCopy {
         var leftFreeOne, leftFreeMany: String
         var leftPaidOne, leftPaidMany: String
         var freeOverTitle, freeOverBody, viewPlans: String
-        var monthOverTitle, monthOverBody, upgrade: String
+        var monthOverTitle, monthOverBody, monthOverTitleUnlimited, monthOverBodyUnlimited, upgrade: String
         var notNow, ok: String
         var cloudUsedUp: String
         var sheetTitle, point1, point2, point3: String
-        var hours, priceLine, notForSale, cancel: String
+        var hours, unlimited, priceLine, notForSale, cancel: String
         var disclosure: [String]
         var subscribe, tryAgain, subscribesLine, signsInLine: String
         var restore, terms, privacy, close: String
@@ -218,14 +223,16 @@ enum PlanCopy {
             viewPlans: "View plans",
             monthOverTitle: "You\u{2019}ve reached this month\u{2019}s limit",
             monthOverBody: "Your {limit} hours of Cloud come back {date}.",
+            monthOverTitleUnlimited: "Cloud is paused for now",
+            monthOverBodyUnlimited: "Cloud is back {date}. Until then your meetings are processed on your device.",
             upgrade: "Upgrade to {next_plan}",
             notNow: "Not now", ok: "OK",
             cloudUsedUp: "This meeting is processed on your device. Cloud is back {date}.",
-            sheetTitle: "Processing, webhooks and integrations in Skjald Cloud.",
+            sheetTitle: "Processing in Skjald Cloud.",
             point1: "Write-ups in about a minute, on any phone",
             point2: "Audio is deleted after transcription, and results expire in {hours} hours",
             point3: "Recording and write-ups on your phone need no plan and have no limit",
-            hours: "{hours} hours a month", priceLine: "{price} a month, incl. VAT",
+            hours: "{hours} hours a month", unlimited: "Unlimited hours", priceLine: "{price} a month, incl. VAT",
             notForSale: "This plan is not for sale yet.",
             cancel: "Cancel any time in [your subscription settings]({url}).",
             disclosure: [
@@ -260,14 +267,16 @@ enum PlanCopy {
             viewPlans: "Se abonnementer",
             monthOverTitle: "Du har n\u{E5}et m\u{E5}nedens gr\u{E6}nse",
             monthOverBody: "Dine {limit} timers Cloud er tilbage {date}.",
+            monthOverTitleUnlimited: "Cloud er sat p\u{E5} pause",
+            monthOverBodyUnlimited: "Cloud er tilbage {date}. Indtil da behandles dine m\u{F8}der p\u{E5} din enhed.",
             upgrade: "Opgrader til {next_plan}",
             notNow: "Ikke nu", ok: "OK",
             cloudUsedUp: "Dette m\u{F8}de behandles p\u{E5} din enhed. Cloud er tilg\u{E6}ngelig igen den {date}.",
-            sheetTitle: "Behandling, webhooks og integrationer i Skjald Cloud.",
+            sheetTitle: "Behandling i Skjald Cloud.",
             point1: "Referater p\u{E5} cirka et minut, p\u{E5} enhver telefon",
             point2: "Lyden slettes efter transskription, og resultater udl\u{F8}ber efter {hours} timer",
             point3: "Optagelse og referater p\u{E5} din telefon kr\u{E6}ver intet abonnement og har ingen gr\u{E6}nse",
-            hours: "{hours} timer om m\u{E5}neden", priceLine: "{price} om m\u{E5}neden, inkl. moms",
+            hours: "{hours} timer om m\u{E5}neden", unlimited: "Ubegr\u{E6}nsede timer", priceLine: "{price} om m\u{E5}neden, inkl. moms",
             notForSale: "Dette abonnement kan ikke k\u{F8}bes endnu.",
             cancel: "Opsig n\u{E5}r som helst i [dine abonnementsindstillinger]({url}).",
             disclosure: [
@@ -302,14 +311,16 @@ enum PlanCopy {
             viewPlans: "Visa prenumerationer",
             monthOverTitle: "Du har n\u{E5}tt m\u{E5}nadens gr\u{E4}ns",
             monthOverBody: "Dina {limit} timmar Cloud \u{E4}r tillbaka {date}.",
+            monthOverTitleUnlimited: "Cloud \u{E4}r pausat just nu",
+            monthOverBodyUnlimited: "Cloud \u{E4}r tillbaka {date}. Tills dess behandlas dina m\u{F6}ten p\u{E5} din enhet.",
             upgrade: "Uppgradera till {next_plan}",
             notNow: "Inte nu", ok: "OK",
             cloudUsedUp: "M\u{F6}tet behandlas p\u{E5} din enhet. Cloud \u{E4}r tillg\u{E4}ngligt igen {date}.",
-            sheetTitle: "Bearbetning, webhooks och integrationer i Skjald Cloud.",
+            sheetTitle: "Bearbetning i Skjald Cloud.",
             point1: "Sammanfattningar p\u{E5} ungef\u{E4}r en minut, p\u{E5} vilken telefon som helst",
             point2: "Ljudet raderas efter transkription, och resultat g\u{E5}r ut efter {hours} timmar",
             point3: "Inspelning och sammanfattningar p\u{E5} din telefon kr\u{E4}ver ingen prenumeration och har ingen gr\u{E4}ns",
-            hours: "{hours} timmar i m\u{E5}naden", priceLine: "{price} i m\u{E5}naden, inkl. moms",
+            hours: "{hours} timmar i m\u{E5}naden", unlimited: "Obegr\u{E4}nsat antal timmar", priceLine: "{price} i m\u{E5}naden, inkl. moms",
             notForSale: "Den h\u{E4}r prenumerationen kan inte k\u{F6}pas \u{E4}nnu.",
             cancel: "Avsluta n\u{E4}r som helst i [dina prenumerationsinst\u{E4}llningar]({url}).",
             disclosure: [

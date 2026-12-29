@@ -4,7 +4,7 @@ import XCTest
 @testable import Skjald_Native
 
 /// The Skjald Cloud plans against StoreKit's local test session and `Skjald.storekit` (the same products as App Store
-/// Connect: Cloud 29 is 3005 and Cloud 59 is 3006). These run the real `StoreKitService` and `PlanLogic`; what is not
+/// Connect: Cloud 39 is 3005 and Cloud 79 is 3006). These run the real `StoreKitService` and `PlanLogic`; what is not
 /// covered is the part that needs the network: registering the signed transaction with the Skjald Cloud account.
 ///
 /// **Status: typechecks against the iOS Simulator SDK (swiftc -typecheck with StoreKitService + PlanLogic, 26 tests; an earlier version did not: it called a
@@ -33,9 +33,10 @@ final class StoreKitPlansTests: XCTestCase {
 
     func testEveryTierIsOnSaleWithAPrice() async {
         let offers = await StoreKitService.offers()
-        XCTAssertEqual(Set(offers.keys), [.cloud29, .cloud59])
-        XCTAssertTrue(offers[.cloud29]?.displayPrice.contains("29") == true, "Cloud 29: \(String(describing: offers[.cloud29]))")
-        XCTAssertTrue(offers[.cloud59]?.displayPrice.contains("59") == true, "Cloud 59: \(String(describing: offers[.cloud59]))")
+        XCTAssertEqual(Set(offers.keys), [.cloud39, .cloud79, .cloudUnlimited])
+        XCTAssertTrue(offers[.cloud39]?.displayPrice.contains("39") == true, "Cloud 39: \(String(describing: offers[.cloud39]))")
+        XCTAssertTrue(offers[.cloud79]?.displayPrice.contains("79") == true, "Cloud 79: \(String(describing: offers[.cloud79]))")
+        XCTAssertTrue(offers[.cloudUnlimited]?.displayPrice.contains("149") == true, "Cloud Unlimited: \(String(describing: offers[.cloudUnlimited]))")
     }
 
     func testNothingBoughtIsFree() async {
@@ -45,16 +46,16 @@ final class StoreKitPlansTests: XCTestCase {
 
     // MARK: Purchase
 
-    func testBuyingCloud29GivesTheCloud29PlanAndASignedTransaction() async throws {
+    func testBuyingCloud39GivesTheCloud39PlanAndASignedTransaction() async throws {
         let token = UUID()
-        let purchase = try await StoreKitService.purchase(.cloud29, accountToken: token)
+        let purchase = try await StoreKitService.purchase(.cloud39, accountToken: token)
         XCTAssertEqual(purchase.state, .success)
         let jws = try XCTUnwrap(purchase.signedTransaction)
         XCTAssertEqual(jws.split(separator: ".").count, 3, "a JWS has three parts")
 
         let entitlements = await StoreKitService.entitlements()
         let plan = PlanLogic.plan(from: entitlements)
-        XCTAssertEqual(plan.kind, .cloud29)
+        XCTAssertEqual(plan.kind, .cloud39)
         XCTAssertTrue(plan.autoRenews)
         XCTAssertNotNil(plan.renewsOn, "the paid period has an end")
         let held = try XCTUnwrap(PlanLogic.entitlement(for: plan, in: entitlements), "the entitlement behind the plan")
@@ -63,43 +64,43 @@ final class StoreKitPlansTests: XCTestCase {
 
     func testThePurchaseIsTiedToTheAccount() async throws {
         let token = UUID()
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: token)
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: token)
         var seen = false
         for await result in Transaction.currentEntitlements {
-            guard case .verified(let transaction) = result, transaction.productID == SkjaldTier.cloud29.productID else { continue }
+            guard case .verified(let transaction) = result, transaction.productID == SkjaldTier.cloud39.productID else { continue }
             XCTAssertEqual(transaction.appAccountToken, token, "appAccountToken is what binds the purchase to the Skjald account")
             seen = true
         }
         XCTAssertTrue(seen, "the transaction is among the entitlements")
     }
 
-    func testBuyingCloud59GivesTheCloud59Plan() async throws {
-        let purchase = try await StoreKitService.purchase(.cloud59, accountToken: UUID())
+    func testBuyingCloud79GivesTheCloud79Plan() async throws {
+        let purchase = try await StoreKitService.purchase(.cloud79, accountToken: UUID())
         XCTAssertEqual(purchase.state, .success)
         let plan = PlanLogic.plan(from: await StoreKitService.entitlements())
-        XCTAssertEqual(plan.kind, .cloud59)
-        XCTAssertEqual(plan.name, "Cloud 59")
+        XCTAssertEqual(plan.kind, .cloud79)
+        XCTAssertEqual(plan.name, "Cloud 79")
     }
 
-    /// The sheet offers Cloud 59 to someone on Cloud 29 and nothing to someone on Cloud 59 (`PlanSheet` compares ranks).
+    /// The sheet offers Cloud 79 to someone on Cloud 39 and nothing to someone on Cloud 79 (`PlanSheet` compares ranks).
     func testTheSheetOffersOnlyWhatIsAboveThePlanBought() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         let plan = PlanLogic.plan(from: await StoreKitService.entitlements())
-        XCTAssertEqual(plan.tier, .cloud29)
-        XCTAssertGreaterThan(SkjaldTier.cloud59.rank, try XCTUnwrap(plan.tier).rank)
+        XCTAssertEqual(plan.tier, .cloud39)
+        XCTAssertGreaterThan(SkjaldTier.cloud79.rank, try XCTUnwrap(plan.tier).rank)
     }
 
     // MARK: Restore, expiry, refund
 
     func testRestoreFindsAnEarlierPurchase() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         let restored = try await StoreKitService.restore()
-        XCTAssertEqual(PlanLogic.plan(from: restored).kind, .cloud29)
+        XCTAssertEqual(PlanLogic.plan(from: restored).kind, .cloud39)
     }
 
     func testAnExpiredSubscriptionIsFreeAgain() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
-        try session.expireSubscription(productIdentifier: SkjaldTier.cloud29.productID)
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
+        try session.expireSubscription(productIdentifier: SkjaldTier.cloud39.productID)
         // StoreKit delivers the change through Transaction.updates; give it a moment.
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let after = PlanLogic.plan(from: await StoreKitService.entitlements())
@@ -107,7 +108,7 @@ final class StoreKitPlansTests: XCTestCase {
     }
 
     func testARefundEndsThePlan() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         let transaction = try XCTUnwrap(session.allTransactions().first, "the test session recorded the purchase")
         try await session.refundTransaction(identifier: UInt(transaction.identifier))
         try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -120,7 +121,7 @@ final class StoreKitPlansTests: XCTestCase {
     func testACancelledPurchaseBuysNothing() async throws {
         session.failTransactionsEnabled = true
         session.failureError = .paymentCancelled
-        let purchase = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        let purchase = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         XCTAssertEqual(purchase.state, .cancelled)
         XCTAssertNil(purchase.signedTransaction)
         let after = PlanLogic.plan(from: await StoreKitService.entitlements())
@@ -129,7 +130,7 @@ final class StoreKitPlansTests: XCTestCase {
 
     func testAskToBuyIsPendingNotBought() async throws {
         session.askToBuyEnabled = true
-        let purchase = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        let purchase = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         XCTAssertEqual(purchase.state, .pending)
         XCTAssertNil(purchase.signedTransaction)
         let after = PlanLogic.plan(from: await StoreKitService.entitlements())
@@ -140,8 +141,8 @@ final class StoreKitPlansTests: XCTestCase {
 
     /// The ids that App Store Connect, `Skjald.storekit`, `SkjaldTier` and the service's `APPLE_PRODUCT_TIERS` share.
     func testTheProductIdsAreThoseOfAppStoreConnect() async throws {
-        XCTAssertEqual(SkjaldTier.cloud29.productID, "3005")
-        XCTAssertEqual(SkjaldTier.cloud59.productID, "3006")
+        XCTAssertEqual(SkjaldTier.cloud39.productID, "3005")
+        XCTAssertEqual(SkjaldTier.cloud79.productID, "3006")
         let products = try await Product.products(for: ["3005", "3006"])
         XCTAssertEqual(Set(products.map(\.id)), ["3005", "3006"])
         XCTAssertEqual(Set(products.compactMap { $0.subscription?.subscriptionGroupID }).count, 1, "all tiers are in one group, so one can replace the other")
@@ -152,14 +153,14 @@ final class StoreKitPlansTests: XCTestCase {
         }
     }
 
-    /// The top-up is a consumable of 60 kr (10 hours), not a subscription: it is not one of the tiers.
-    func testTheTopUpIsAConsumableOf60Kr() async throws {
-        XCTAssertEqual(PlanConfig.topupProductID, "3007")
+    /// The top-up is a consumable of 70 kr (10 hours), not a subscription: it is not one of the tiers.
+    func testTheTopUpIsAConsumableOf70Kr() async throws {
+        XCTAssertEqual(PlanConfig.topupProductID, "3008")
         XCTAssertNil(SkjaldTier.tier(forProduct: PlanConfig.topupProductID), "a top-up is not a plan")
         let products = try await Product.products(for: [PlanConfig.topupProductID])
         XCTAssertEqual(products.count, 1)
         XCTAssertEqual(products.first?.type, .consumable)
-        XCTAssertEqual(products.first?.price, 60)
+        XCTAssertEqual(products.first?.price, 70)
     }
 
     /// The owner's rule: no trial and no introductory offer, in the store or the app.
@@ -182,7 +183,7 @@ final class StoreKitPlansTests: XCTestCase {
         session.failTransactionsEnabled = true
         session.failureError = .unknown
         do {
-            let purchase = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+            let purchase = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
             // Some StoreKit versions report a failed payment as a cancellation; either way nothing may be bought.
             XCTAssertNotEqual(purchase.state, .success)
         } catch {
@@ -194,7 +195,7 @@ final class StoreKitPlansTests: XCTestCase {
 
     func testAskToBuyApprovedLaterBecomesThePlan() async throws {
         session.askToBuyEnabled = true
-        let purchase = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        let purchase = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         XCTAssertEqual(purchase.state, .pending)
         let pending = try XCTUnwrap(session.allTransactions().first { $0.pendingAskToBuyConfirmation }, "the session holds the pending purchase")
         let arrived = expectation(description: "the approval arrives through Transaction.updates")
@@ -203,12 +204,12 @@ final class StoreKitPlansTests: XCTestCase {
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
         await fulfillment(of: [arrived], timeout: 10)
         let plan = PlanLogic.plan(from: await StoreKitService.entitlements())
-        XCTAssertEqual(plan.kind, .cloud29, "the approval gives the plan, with no tap in the app")
+        XCTAssertEqual(plan.kind, .cloud39, "the approval gives the plan, with no tap in the app")
     }
 
     func testADeclinedAskToBuyBuysNothing() async throws {
         session.askToBuyEnabled = true
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         let pending = try XCTUnwrap(session.allTransactions().first { $0.pendingAskToBuyConfirmation })
         try session.declineAskToBuyTransaction(identifier: pending.identifier)
         try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -219,52 +220,52 @@ final class StoreKitPlansTests: XCTestCase {
     // MARK: Renewal, expiry, time travel
 
     func testARenewalKeepsThePlanAndMovesTheEnd() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         let first = PlanLogic.plan(from: await StoreKitService.entitlements())
         let before = try XCTUnwrap(first.renewsOn)
         let arrived = expectation(description: "the renewal arrives through Transaction.updates")
         arrived.assertForOverFulfill = false
         let listener = StoreKitService.listenForUpdates { arrived.fulfill() }
         defer { listener.cancel() }
-        try session.forceRenewalOfSubscription(productIdentifier: SkjaldTier.cloud29.productID)
+        try session.forceRenewalOfSubscription(productIdentifier: SkjaldTier.cloud39.productID)
         await fulfillment(of: [arrived], timeout: 10)
         let plan = PlanLogic.plan(from: await StoreKitService.entitlements())
-        XCTAssertEqual(plan.kind, .cloud29)
+        XCTAssertEqual(plan.kind, .cloud39)
         XCTAssertTrue(plan.autoRenews)
         XCTAssertNotNil(plan.renewsOn)
         XCTAssertGreaterThanOrEqual(plan.renewsOn ?? "", before, "the new period ends no earlier than the old one")
     }
 
     func testSwitchingOffAutoRenewalKeepsThePlanButSaysItEnds() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         try session.disableAutoRenewForTransaction(identifier: try XCTUnwrap(session.allTransactions().first).identifier)
         let plan = PlanLogic.plan(from: await StoreKitService.entitlements())
-        XCTAssertEqual(plan.kind, .cloud29, "paid until the end of the period")
+        XCTAssertEqual(plan.kind, .cloud39, "paid until the end of the period")
         XCTAssertFalse(plan.autoRenews)
     }
 
     /// Time travel: the session's clock runs fast, one month passes in 30 seconds. With auto-renewal off the plan runs out by itself.
     func testWithoutRenewalThePlanExpiresWhenTheTimeComes() async throws {
         session.timeRate = .monthlyRenewalEveryThirtySeconds
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         try session.disableAutoRenewForTransaction(identifier: try XCTUnwrap(session.allTransactions().first).identifier)
         let during = PlanLogic.plan(from: await StoreKitService.entitlements())
-        XCTAssertEqual(during.kind, .cloud29)
+        XCTAssertEqual(during.kind, .cloud39)
         try await Task.sleep(nanoseconds: 40_000_000_000)
         let after = PlanLogic.plan(from: await StoreKitService.entitlements())
         XCTAssertEqual(after, .free)
     }
 
     func testAnExpiredPlanCanBeBoughtAgain() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
-        try session.expireSubscription(productIdentifier: SkjaldTier.cloud29.productID)
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
+        try session.expireSubscription(productIdentifier: SkjaldTier.cloud39.productID)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let lapsed = PlanLogic.plan(from: await StoreKitService.entitlements())
         XCTAssertEqual(lapsed, .free)
-        let again = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        let again = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         XCTAssertEqual(again.state, .success)
         let renewed = PlanLogic.plan(from: await StoreKitService.entitlements())
-        XCTAssertEqual(renewed.kind, .cloud29)
+        XCTAssertEqual(renewed.kind, .cloud39)
     }
 
     // MARK: Restore
@@ -278,7 +279,7 @@ final class StoreKitPlansTests: XCTestCase {
     }
 
     func testRestoreHandsOverTheSignedTransactionOfThePlan() async throws {
-        _ = try await StoreKitService.purchase(.cloud59, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud79, accountToken: UUID())
         let restored = try await StoreKitService.restore()
         let plan = PlanLogic.plan(from: restored)
         let active = try XCTUnwrap(PlanLogic.entitlement(for: plan, in: restored))
@@ -287,7 +288,7 @@ final class StoreKitPlansTests: XCTestCase {
     }
 
     func testRestoreAfterARefundFindsNothing() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
         let transaction = try XCTUnwrap(session.allTransactions().first)
         try await session.refundTransaction(identifier: UInt(transaction.identifier))
         try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -302,7 +303,7 @@ final class StoreKitPlansTests: XCTestCase {
     /// local session signs with Xcode's own certificate, so a service with Apple's roots refuses it: environment "Xcode".)
     func testTheSignedTransactionCarriesWhatTheServiceChecks() async throws {
         let token = UUID()
-        let purchase = try await StoreKitService.purchase(.cloud29, accountToken: token)
+        let purchase = try await StoreKitService.purchase(.cloud39, accountToken: token)
         let jws = try XCTUnwrap(purchase.signedTransaction)
         let parts = jws.split(separator: ".")
         XCTAssertEqual(parts.count, 3)
@@ -317,15 +318,15 @@ final class StoreKitPlansTests: XCTestCase {
         XCTAssertNotEqual(object?["environment"] as? String, "Production")
     }
 
-    // MARK: Moving between tiers (the group order in App Store Connect: Cloud 59 level 1, Cloud 29 level 2)
+    // MARK: Moving between tiers (the group order in App Store Connect: Cloud 79 level 1, Cloud 39 level 2)
 
-    func testCloud29ThenCloud59InTheSameGroup() async throws {
-        _ = try await StoreKitService.purchase(.cloud29, accountToken: UUID())
-        let second = try await StoreKitService.purchase(.cloud59, accountToken: UUID())
+    func testCloud39ThenCloud79InTheSameGroup() async throws {
+        _ = try await StoreKitService.purchase(.cloud39, accountToken: UUID())
+        let second = try await StoreKitService.purchase(.cloud79, accountToken: UUID())
         let plan = PlanLogic.plan(from: await StoreKitService.entitlements())
         // Recorded, not asserted either way: whether this is an upgrade or a downgrade that waits for renewal depends on
         // the level order of the group, which is the owner's setting in App Store Connect.
-        print("CLOUD29-THEN-CLOUD59 purchase=\(second.state) plan=\(plan.kind) renewsOn=\(plan.renewsOn ?? "-")")
-        XCTAssertTrue([.cloud59, .cloud29].contains(plan.kind))
+        print("CLOUD39-THEN-CLOUD79 purchase=\(second.state) plan=\(plan.kind) renewsOn=\(plan.renewsOn ?? "-")")
+        XCTAssertTrue([.cloud79, .cloud39].contains(plan.kind))
     }
 }

@@ -8,13 +8,19 @@ import Foundation
 /// would not charge.
 enum PlanConfig {
     /// Hours of audio each Cloud plan includes per month. The service counts words (`CloudAccountStatus.usageLimitWords`);
-    /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`]: Cloud 29 is 36 000 words
-    /// (4 h) and Cloud 59 is 81 000 words (9 h) at 150 words a minute (`tiers` in cloud/; the CCO's plan, 10 Dec 2026).
+    /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`]: Cloud 39 is 54 000 words
+    /// (6 h) and Cloud 79 is 126 000 words (14 h) at 150 words a minute (the ladder Sebastian decided on 26 Dec 2026). The
+    /// service has the same limits (migration 211 in cloud/).
     /// If the words per tier change in the service, change these with them.
-    static let cloud29Hours = 4
-    static let cloud59Hours = 9
+    static let cloud39Hours = 6
+    static let cloud79Hours = 14
 
-    /// Whether the plan sheet sells Cloud 29 and Cloud 59. **Off** for 1.1, as the CTO set it on 27 Dec 2026: Apple products
+    /// Cloud Unlimited's fair-use line, in hours a month: 540 000 words at 150 words a minute (migration 210 in cloud/). It is in
+    /// the terms and enforced by the service, and shown nowhere in the app: the plan reads as unlimited. Past it processing falls
+    /// back to the device, as it does at any plan's cap (Sebastian, 17 Dec 2026; raised from 30 hours the same day).
+    static let cloudUnlimitedFairUseHours = 60
+
+    /// Whether the plan sheet sells Cloud 39 and Cloud 79. **Off** for 1.1, as the CTO set it on 27 Dec 2026: Apple products
     /// 3005 to 3008 have no metadata in App Store Connect, so no plan can be bought or reviewed. Off shows the closed sheet and
     /// hides "See plans". Switch on only once the products read Ready to Submit. On-device use stays free with no meeting limit
     /// (Sebastian, 10 Dec 2026); what the plans add is Cloud processing, webhooks and integrations.
@@ -54,14 +60,15 @@ enum PlanConfig {
 
     /// The top-up: a consumable In-App Purchase of a pack of extra Cloud hours (App Store Connect product id, as in
     /// `Skjald.storekit`; the service names it in `APPLE_TOPUP_PRODUCT_ID`, and the pack is `APPLE_TOPUP_HOURS` there). The
-    /// price is the store's own: 60 kr, the card's price, VAT included.
-    static let topupProductID = "3007"
+    /// price is the store's own: 70 kr, the Danish price tier Sebastian picked on 26 Dec 2026, VAT included.
+    static let topupProductID = "3008"
     static let topupHours = 10
 
     static func hours(for tier: SkjaldTier) -> Int {
         switch tier {
-        case .cloud29: return cloud29Hours
-        case .cloud59: return cloud59Hours
+        case .cloud39: return cloud39Hours
+        case .cloud79: return cloud79Hours
+        case .cloudUnlimited: return cloudUnlimitedFairUseHours
         }
     }
 
