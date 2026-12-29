@@ -184,7 +184,22 @@ describe("time and cost rules", () => {
 });
 
 
-import { devAllows } from "../src/mailer.js";
+import { devAllows, isDevMode } from "../src/mailer.js";
+describe("isDevMode and NODE_ENV spelling", () => {
+  const cfg = (o: Record<string, string>) => loadConfig({ DATABASE_URL: "x", OPENROUTER_API_KEY: "k", API_KEYS: "a:b", IP_HASH_SALT: "test-salt", ...o });
+  it.each(["production", "Production", " production ", "PRODUCTION", "prod", ""])("is off for NODE_ENV=%j even with DEV_LOGIN=1", (env) => {
+    expect(isDevMode(cfg({ DEV_LOGIN: "1", NODE_ENV: env }))).toBe(false);
+    expect(devAllows(cfg({ DEV_LOGIN: "1", NODE_ENV: env, DEV_LOGIN_EMAILS: "a@b.c" }), "a@b.c")).toBe(false);
+    expect(devAllows(cfg({ DEV_LOGIN: "1", NODE_ENV: env }), "a@b.c")).toBe(false);
+  });
+  it.each(["development", "test", "staging"])("is on for NODE_ENV=%s with DEV_LOGIN=1, off without it", (env) => {
+    expect(isDevMode(cfg({ DEV_LOGIN: "1", NODE_ENV: env }))).toBe(true);
+    expect(isDevMode(cfg({ DEV_LOGIN: "0", NODE_ENV: env }))).toBe(false);
+  });
+  it("the config default for an unset NODE_ENV is development", () => {
+    expect(isDevMode(cfg({ DEV_LOGIN: "1" }))).toBe(true);
+  });
+});
 describe("devAllows", () => {
   const cfg = (o: Record<string, string>) => loadConfig({ DATABASE_URL: "x", OPENROUTER_API_KEY: "k", API_KEYS: "a:b", IP_HASH_SALT: "test-salt", ...o });
   it("is open to anyone only on a developer's own machine", () => {

@@ -660,6 +660,8 @@ describe('Delete everything', () => {
     sessionsDeleted: 12,
     sessionsHeld: 0,
     foldersLeft: 0,
+    foldersNotFound: 0,
+    orphanFoldersRemoved: 0,
     vocabularyDeleted: 0,
     dictationsDeleted: 0,
     voicesDeleted: 0,
@@ -672,6 +674,15 @@ describe('Delete everything', () => {
     );
     expect(wipeSummary({ ...report, sessionsHeld: 2, foldersLeft: 1 })).toBe(
       '12 meetings deleted with their recordings. 2 meetings on legal hold were kept. 1 folder could not be emptied and is still on disk.',
+    );
+  });
+
+  test('says how many folders were not found and how many leftovers were removed', () => {
+    expect(wipeSummary({ ...report, foldersNotFound: 1, orphanFoldersRemoved: 1 })).toBe(
+      "12 meetings deleted with their recordings. 1 meeting's folder could not be found on disk, so nothing was removed for it. 1 leftover folder that no meeting pointed at was removed.",
+    );
+    expect(wipeSummary({ ...report, foldersNotFound: 2, orphanFoldersRemoved: 3 })).toBe(
+      "12 meetings deleted with their recordings. 2 meetings' folders could not be found on disk, so nothing was removed for them. 3 leftover folders that no meeting pointed at were removed.",
     );
   });
 

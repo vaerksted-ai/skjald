@@ -248,6 +248,82 @@ describe("S3: a Stripe refund or dispute ends access", () => {
   });
 });
 
+// ---- S3b: no Stripe call while a transaction is open ----
+describe("S3b: the Stripe cancel is made outside any transaction", () => {
+  const sec = (d: Date) => Math.floor(d.getTime() / 1000);
+  async function cardUser() {
+    const id = await account();
+    const customer = `cus_${randomUUID().slice(0, 8)}`;
+    await pool.query("UPDATE accounts SET stripe_customer_id = $2 WHERE id = $1", [id, customer]);
+    const orig = await insertSub(id, { ...live, provider: "stripe" });
+    return { id, customer, orig };
+  }
+  const refund = (customer: string): StripeEvent => ({ id: `evt_${randomUUID()}`, type: "charge.refunded", created: sec(new Date()), data: { object: { id: "ch_o", customer, created: sec(live.start), refunded: true, payment_intent: `pi_${randomUUID()}` } } });
+  const status = async (orig: string) => (await pool.query("SELECT status FROM subscriptions WHERE original_transaction_id = $1", [orig])).rows[0].status;
+
+  it("during the cancel call the subscription row is unlocked and the pool has its only connection free; the row is revoked afterwards", async () => {
+    const u = await cardUser();
+    const one = new pgDriver.Pool({ connectionString: cfg.DATABASE_URL, max: 1 });
+    const seen: string[] = [];
+    try {
+      const stripe = {
+        getCharge: async () => ({}),
+        cancelSubscription: async (id: string) => {
+          // A row lock held by the webhook would make NOWAIT fail; a held pool client would make this query hang (pool of one).
+          const r = await one.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = $1 FOR UPDATE NOWAIT", [`stripe:${id}`]);
+          expect(r.rowCount).toBe(1);
+          seen.push(`${id}:${await status(`stripe:${id}`)}`);
+        },
+      } as unknown as Parameters<typeof applyEvent>[3];
+      const r = await Promise.race([applyEvent(one as unknown as Pool, cfg, refund(u.customer), stripe), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("hung")), 10_000))]);
+      expect(r).toBe("subscription_ended");
+      expect(seen).toEqual([`${u.orig.replace("stripe:", "")}:active`]); // cancelled while still active, revoked only after
+      expect(await status(u.orig)).toBe("revoked");
+    } finally {
+      await one.end().catch(() => {});
+    }
+  });
+  it("a Stripe failure fails the event with access untouched and nothing recorded; the retry succeeds and a replay is a duplicate", async () => {
+    const u = await cardUser();
+    const e = refund(u.customer);
+    let calls = 0;
+    const flaky = { getCharge: async () => ({}), cancelSubscription: async () => { if (calls++ === 0) throw new Error("stripe down"); } } as unknown as Parameters<typeof applyEvent>[3];
+    await expect(applyEvent(pool, cfg, e, flaky)).rejects.toThrow("stripe down");
+    expect(await status(u.orig)).toBe("active");
+    expect((await pool.query("SELECT 1 FROM stripe_events WHERE id = $1", [e.id])).rowCount).toBe(0);
+    expect(await applyEvent(pool, cfg, e, flaky)).toBe("subscription_ended");
+    expect(await status(u.orig)).toBe("revoked");
+    expect(await applyEvent(pool, cfg, e, flaky)).toBe("duplicate");
+    expect(calls).toBe(2); // the replay did not call Stripe again
+  });
+  it("Stripe already cancelled (404) counts as done", async () => {
+    const u = await cardUser();
+    const { StripeError } = await import("../src/stripe.js");
+    const gone = { getCharge: async () => ({}), cancelSubscription: async () => { throw new StripeError("gone", 404); } } as unknown as Parameters<typeof applyEvent>[3];
+    expect(await applyEvent(pool, cfg, refund(u.customer), gone)).toBe("subscription_ended");
+    expect(await status(u.orig)).toBe("revoked");
+  });
+  it("a refund of a top-up's charge cancels nothing, and a subscription that appears after the cancel step is not revoked uncancelled", async () => {
+    const u = await cardUser();
+    const pi = `pi_${randomUUID()}`;
+    await pool.query("INSERT INTO topups (id, account_id, hours, words, payment_intent) VALUES ($1,$2,1,100,$3)", [`cs_${randomUUID()}`, u.id, pi]);
+    const cancelled: string[] = [];
+    const stripe = { getCharge: async () => ({}), cancelSubscription: async (id: string) => void cancelled.push(id) } as unknown as Parameters<typeof applyEvent>[3];
+    const e = refund(u.customer);
+    (e.data.object as { payment_intent: string }).payment_intent = pi;
+    await applyEvent(pool, cfg, e, stripe);
+    expect(cancelled).toEqual([]);
+    expect(await status(u.orig)).toBe("active");
+    // a second live subscription that shows up between the cancel step and the transaction
+    const late: string[] = [];
+    const racing = { getCharge: async () => ({}), cancelSubscription: async (id: string) => { late.push(id); if (late.length === 1) await insertSub(u.id, { ...live, provider: "stripe" }); } } as unknown as Parameters<typeof applyEvent>[3];
+    const e2 = refund(u.customer);
+    await expect(applyEvent(pool, cfg, e2, racing)).rejects.toThrow("was not cancelled");
+    expect((await pool.query("SELECT count(*)::int AS n FROM subscriptions WHERE account_id = $1 AND status = 'active'", [u.id])).rows[0].n).toBe(2);
+    expect(await applyEvent(pool, cfg, e2, racing)).toBe("subscription_ended"); // the retry cancels both
+  });
+});
+
 // ---- Reservation before the upload ----
 describe("quota reservation is atomic and made before the upload", () => {
   const ask = (a: string, id = randomUUID()) => reserveJob(pool, cfg, { id, appId: `account:${a}`, installId: null, accountId: a, audioSeconds: 60, instanceId: "i1" }); // 60 s = 150 words by default
