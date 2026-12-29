@@ -36,7 +36,10 @@ targets:
           if [ "${CODE_SIGNING_ALLOWED:-YES}" = NO ]; then
             SIGNING="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"
           else
-            SIGNING="-allowProvisioningUpdates DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-}"
+            # SKJALD_WATCH_SIGNING_ARGS: the App Store Connect key flags, set by ios-testflight.yml. The outer
+            # archive carries the key; this nested build starts with an empty environment and has no signed-in
+            # Xcode account, so without the key it fails with "No Accounts" and "No profiles for ...watchkitapp".
+            SIGNING="-allowProvisioningUpdates DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-} ${SKJALD_WATCH_SIGNING_ARGS:-}"
           fi
           env -i HOME="$HOME" PATH="$PATH" DEVELOPER_DIR="${DEVELOPER_DIR:-}" \
             /usr/bin/xcodebuild -project "${PROJECT_FILE_PATH:?}" -target SkjaldWatch -sdk watchos \

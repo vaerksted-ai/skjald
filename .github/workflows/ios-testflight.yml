@@ -164,6 +164,9 @@ jobs:
           set -euo pipefail
           build_number=$(date -u +%y%m%d%H%M)
           echo "BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+          # The watch app is built by a nested xcodebuild inside the archive (skjald-ios/watch.yml). It needs
+          # the same App Store Connect key to create its profiles.
+          export SKJALD_WATCH_SIGNING_ARGS="-authenticationKeyPath $RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8 -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
           xcodebuild archive \
             -project SkjaldNative.xcodeproj -scheme SkjaldNative \
             -destination 'generic/platform=iOS' \
