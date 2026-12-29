@@ -7,6 +7,7 @@
 // `TransientAudioGuard`, mirroring `DiarizationGuard`'s RAII single-flight pattern in
 // diarization.rs.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -108,21 +109,29 @@ impl Drop for TransientAudioGuard {
     }
 }
 
-/// Clears any stale transient diarization audio left behind by a crash or forced
-/// shutdown during a previous session. Called once, unconditionally, at app launch -
-/// nothing needs these files to outlive a single diarization run, so no age heuristic
-/// is needed.
-pub fn sweep_stale_transient_files(app_data_dir: &Path) {
+/// Clears transient diarization audio left behind by a crash or forced shutdown, except for the
+/// meeting folders named in `keep`: those were still being processed, are about to be resumed, and
+/// without this audio would be redone from the mixed recording (losing the mic/call split).
+/// Called once at app launch, before anything can start a new recording.
+pub fn sweep_stale_transient_files(app_data_dir: &Path, keep: &HashSet<String>) {
     let root = app_data_dir.join(TRANSIENT_SUBDIR);
-    if !root.exists() {
+    let Ok(entries) = std::fs::read_dir(&root) else {
         return;
-    }
-    match std::fs::remove_dir_all(&root) {
-        Ok(()) => info!("Swept stale transient diarization audio at {:?}", root),
-        Err(e) => warn!(
-            "Failed to sweep transient diarization audio at {:?}: {}",
-            root, e
-        ),
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(|name| keep.contains(name)) {
+            continue;
+        }
+        let path = entry.path();
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        match removed {
+            Ok(()) => info!("Swept stale transient diarization audio at {:?}", path),
+            Err(e) => warn!("Failed to sweep transient diarization audio at {:?}: {}", path, e),
+        }
     }
 }
 
@@ -160,7 +169,7 @@ mod tests {
         std::fs::create_dir_all(&unrelated).unwrap();
         std::fs::write(unrelated.join("keep.bin"), b"keep").unwrap();
 
-        sweep_stale_transient_files(app_data_dir.path());
+        sweep_stale_transient_files(app_data_dir.path(), &HashSet::new());
 
         assert!(!stale.exists());
         assert!(unrelated.join("keep.bin").exists());
@@ -179,5 +188,21 @@ mod tests {
         }
 
         assert!(!session_dir.exists());
+    }
+
+    #[test]
+    fn sweep_keeps_the_audio_of_meetings_about_to_be_resumed() {
+        let app_data_dir = tempfile::tempdir().unwrap();
+        let interrupted = transient_dir(app_data_dir.path(), "interrupted");
+        let stale = transient_dir(app_data_dir.path(), "stale");
+        for dir in [&interrupted, &stale] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(SYS_ONLY_FILENAME), b"audio").unwrap();
+        }
+
+        sweep_stale_transient_files(app_data_dir.path(), &HashSet::from(["interrupted".to_string()]));
+
+        assert!(interrupted.join(SYS_ONLY_FILENAME).exists());
+        assert!(!stale.exists());
     }
 }
