@@ -180,12 +180,26 @@ jobs:
 
   swift-logic:
     name: Swift (pure logic)
-    runs-on: macos-latest
+    runs-on: xcode-27
     needs: changes
     if: needs.changes.outputs.native == 'true'
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+
+      # Apple stops accepting iOS uploads built with an SDK older than iOS 27 in April 2027 (ITMS-90725).
+      # The xcode-27 runner image carries Xcode 27 as the default Xcode.app. Fail loudly if it does not.
+      - name: Select Xcode 27
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ "${major:-0}" -lt 27 ]; then
+            echo "::error::Expected Xcode 27 or later on this runner image, got ${major:-none}."
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
 
       # The reminder planner (a port of lib/calendarReminders.ts) and the watch's routing, consent
       # and reminder-gating logic are plain Swift, so they run on the Mac with no iOS SDK.
@@ -217,12 +231,26 @@ jobs:
 
   ios-compile:
     name: iOS (compile)
-    runs-on: macos-latest
+    runs-on: xcode-27
     needs: changes
     if: needs.changes.outputs.native == 'true'
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # Apple stops accepting iOS uploads built with an SDK older than iOS 27 in April 2027 (ITMS-90725).
+      # The xcode-27 runner image carries Xcode 27 as the default Xcode.app. Fail loudly if it does not.
+      - name: Select Xcode 27
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ "${major:-0}" -lt 27 ]; then
+            echo "::error::Expected Xcode 27 or later on this runner image, got ${major:-none}."
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -246,3 +274,34 @@ jobs:
           eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"
           export IPHONEOS_DEPLOYMENT_TARGET=16.4
           cargo build -p skjald --lib --target aarch64-apple-ios
+
+      # The step above builds the Tauri library only. This one compiles the native iPhone app (skjald-ios)
+      # against the iOS 27 SDK, unsigned, so SDK and Swift 6 errors show up on the pull request and not
+      # on the first TestFlight run. The light core (no Whisper engine) keeps it short: the Swift API is
+      # the same either way.
+      - name: Build the Rust core for the iPhone app
+        working-directory: skjald-ios
+        env:
+          SKJALD_FFI_FEATURES: ''
+        run: ./scripts/build-core.sh debug device
+
+      - name: Generate the Xcode project
+        working-directory: skjald-ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Compile the iPhone app (unsigned)
+        working-directory: skjald-ios
+        env:
+          SKJALD_SKIP_CORE_BUILD: '1'
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project SkjaldNative.xcodeproj -scheme SkjaldNative \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee "$RUNNER_TEMP/ios-build.log" | tail -n 40
+          test "${PIPESTATUS[0]}" -eq 0
