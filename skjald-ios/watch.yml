@@ -34,16 +34,25 @@ targets:
           rm -rf "$WATCH_DIR"
           mkdir -p "$WATCH_DIR"
           if [ "${CODE_SIGNING_ALLOWED:-YES}" = NO ]; then
-            SIGNING="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"
+            set -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
           else
-            SIGNING="-allowProvisioningUpdates DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-}"
+            set -- -allowProvisioningUpdates DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-}"
+            # CI has no Xcode account to sign in with, and env -i below drops the outer build's
+            # login. The workflow passes the App Store Connect key as build settings so this
+            # nested build authenticates the same way the archive does. Unset on a developer Mac,
+            # which signs with the Xcode account.
+            if [ -n "${SKJALD_ASC_KEY_PATH:-}" ]; then
+              set -- "$@" -authenticationKeyPath "$SKJALD_ASC_KEY_PATH" \
+                -authenticationKeyID "${SKJALD_ASC_KEY_ID:?}" \
+                -authenticationKeyIssuerID "${SKJALD_ASC_ISSUER_ID:?}"
+            fi
           fi
           env -i HOME="$HOME" PATH="$PATH" DEVELOPER_DIR="${DEVELOPER_DIR:-}" \
             /usr/bin/xcodebuild -project "${PROJECT_FILE_PATH:?}" -target SkjaldWatch -sdk watchos \
             -configuration "${CONFIGURATION:?}" \
             CONFIGURATION_BUILD_DIR="$WATCH_DIR/products" SYMROOT="$WATCH_DIR/sym" OBJROOT="$WATCH_DIR/obj" \
             CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-20261031}" MARKETING_VERSION="${MARKETING_VERSION:-1.1}" \
-            $SIGNING build
+            "$@" build
           DEST="${TARGET_BUILD_DIR:?}/${CONTENTS_FOLDER_PATH:?}/Watch"
           rm -rf "$DEST"
           mkdir -p "$DEST"

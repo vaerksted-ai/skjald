@@ -29,8 +29,9 @@ name: iOS TestFlight
 # certificates and profiles are never touched.
 #
 # Build number is a UTC timestamp (yymmddHHMM), always higher than the last upload. The marketing
-# version still comes from skjald-ios/project.yml. The watch app is not embedded (SKJALD_EMBED_WATCH
-# is NO in watch.yml) and the hviske model is not bundled: this is the plain TestFlight build.
+# version still comes from skjald-ios/project.yml. The watch app is embedded (SKJALD_EMBED_WATCH
+# is YES in watch.yml): its script phase runs a nested xcodebuild, so the Archive step hands it the
+# App Store Connect key as the SKJALD_ASC_* build settings. The hviske model is not bundled.
 #
 # Internal testers get the build automatically once App Store Connect finishes processing it, if
 # the internal TestFlight group has "Automatic distribution" switched on.
@@ -173,6 +174,9 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CURRENT_PROJECT_VERSION="$build_number" \
+            SKJALD_ASC_KEY_PATH="$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            SKJALD_ASC_KEY_ID="$ASC_KEY_ID" \
+            SKJALD_ASC_ISSUER_ID="$ASC_ISSUER_ID" \
             2>&1 | tee "$RUNNER_TEMP/archive.log" | tail -n 25
           test "${PIPESTATUS[0]}" -eq 0
 
