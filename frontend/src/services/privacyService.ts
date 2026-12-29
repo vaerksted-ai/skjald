@@ -105,6 +105,10 @@ export interface WipeReport {
   sessionsHeld: number;
   /** Session folders still on disk (outside the recordings folders, or holding files Skjald did not write). */
   foldersLeft: number;
+  /** Sessions whose folder could not be found on disk at all; nothing was removed for them. */
+  foldersNotFound: number;
+  /** Leftover folders no session pointed at, swept out of the recordings folders. */
+  orphanFoldersRemoved: number;
   vocabularyDeleted: number;
   dictationsDeleted: number;
   voicesDeleted: number;
