@@ -223,6 +223,12 @@ enum SettingsCopy {
         if r.foldersLeft > 0 {
             parts.append("\(plural(r.foldersLeft, "folder", "folders")) could not be emptied and \(r.foldersLeft == 1 ? "is" : "are") still on disk.")
         }
+        if r.foldersNotFound > 0 {
+            parts.append("\(plural(r.foldersNotFound, "meeting's folder", "meetings' folders")) could not be found on disk, so nothing was removed for \(r.foldersNotFound == 1 ? "it" : "them").")
+        }
+        if r.orphanFoldersRemoved > 0 {
+            parts.append("\(plural(r.orphanFoldersRemoved, "leftover folder", "leftover folders")) that no meeting pointed at \(r.orphanFoldersRemoved == 1 ? "was" : "were") removed.")
+        }
         return parts.joined(separator: " ")
     }
 

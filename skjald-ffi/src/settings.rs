@@ -483,6 +483,10 @@ pub struct WipeReport {
     pub sessions_held: u64,
     /// Session folders still on disk afterwards.
     pub folders_left: u64,
+    /// Sessions whose folder could not be found on disk at all; nothing was removed for them.
+    pub folders_not_found: u64,
+    /// Leftover folders no session pointed at, swept out of the recordings folders.
+    pub orphan_folders_removed: u64,
     pub vocabulary_deleted: u64,
     pub dictations_deleted: u64,
     pub voices_deleted: u64,
@@ -560,6 +564,8 @@ impl SkjaldCore {
             sessions_deleted: report.sessions_deleted as u64,
             sessions_held: report.sessions_held as u64,
             folders_left: report.folders_left as u64,
+            folders_not_found: report.folders_not_found as u64,
+            orphan_folders_removed: report.orphan_folders_removed as u64,
             vocabulary_deleted: report.vocabulary_deleted as u64,
             dictations_deleted: report.dictations_deleted as u64,
             voices_deleted: report.voices_deleted as u64,

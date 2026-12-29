@@ -705,6 +705,16 @@ export function wipeSummary(report: WipeReport): string {
       `${plural(report.foldersLeft, 'folder', 'folders')} could not be emptied and ${report.foldersLeft === 1 ? 'is' : 'are'} still on disk.`,
     );
   }
+  if (report.foldersNotFound > 0) {
+    parts.push(
+      `${plural(report.foldersNotFound, "meeting's folder", "meetings' folders")} could not be found on disk, so nothing was removed for ${report.foldersNotFound === 1 ? 'it' : 'them'}.`,
+    );
+  }
+  if (report.orphanFoldersRemoved > 0) {
+    parts.push(
+      `${plural(report.orphanFoldersRemoved, 'leftover folder', 'leftover folders')} that no meeting pointed at ${report.orphanFoldersRemoved === 1 ? 'was' : 'were'} removed.`,
+    );
+  }
   return parts.join(' ');
 }
 
