@@ -66,10 +66,11 @@ export interface SpeakerGuess {
 }
 
 /**
- * Honest auto-suggestion, only where it is nearly certain: the meeting has exactly two
- * speakers, one of them the person recording; the invite names exactly one other person; and
- * the other voice has no name yet. The answer is a question for the person, never applied by
- * itself, and nothing about the voice is claimed.
+ * Honest suggestion, only where it is nearly certain: the meeting has exactly two speakers,
+ * one of them the person recording; the invite names exactly one other person; the other voice
+ * has no name yet; and the call track did not hold more than one voice before the invitee cap
+ * (`callVoices`), else the cap may have folded an uninvited person into the guest. The answer is
+ * a question for the person, never applied by itself, and nothing about the voice is claimed.
  *
  * `speakers` are the session's speakers (the recording person's voice is among them);
  * `voices` is the "Who spoke" list for the other ones.
@@ -78,7 +79,9 @@ export function singleGuest(
   speakers: readonly { id: string; name: string }[],
   voices: readonly NamedVoice[],
   attendees: readonly string[] | null | undefined,
+  callVoices?: number | null,
 ): SpeakerGuess | null {
+  if ((callVoices ?? 0) > 1) return null;
   if (speakers.length !== 2 || speakers.filter((s) => s.id === ME_SPEAKER_ID).length !== 1) return null;
   const other = speakers.find((s) => s.id !== ME_SPEAKER_ID);
   const voice = other ? voices.find((v) => v.id === other.id) : undefined;
@@ -108,51 +111,6 @@ export function unplacedInvitees(
   attendees: readonly string[] | null | undefined,
 ): string[] {
   return inviteNames(attendees).filter((n) => !voices.some((v) => v.named && same(v.name, n)));
-}
-
-/** "Which voice is {name}?" with the two voices to pick from. */
-export interface WhichVoice<V extends NamedVoice = NamedVoice> {
-  name: string;
-  voices: V[];
-}
-
-/**
- * For a recording with no separate "me" track (in person, or one mixed track): exactly two voices,
- * neither named, and exactly one other person on the invite. Which voice is which cannot be told
- * from the audio, so the person is asked; nothing is named until they pick. `singleGuest` is the
- * case where the recording person's own voice is known and no question is needed.
- */
-export function whichVoice<V extends NamedVoice>(
-  voices: readonly V[],
-  attendees: readonly string[] | null | undefined,
-): WhichVoice<V> | null {
-  if (voices.some((v) => v.id === ME_SPEAKER_ID)) return null;
-  if (voices.length !== 2 || voices.some((v) => v.named)) return null;
-  const guests = inviteNames(attendees);
-  if (guests.length !== 1) return null;
-  return { name: guests[0], voices: [...voices] };
-}
-
-/** More unnamed voices than this and a one-tap question is a lottery, so none is asked. */
-export const MAX_QUESTION_VOICES = 5;
-
-/**
- * Three or more speakers: the next invitee no voice carries yet, and the voices that still have no name
- * (the recording person's own voice never counts). Which voice is which cannot be told from the audio, so
- * the person is asked, one invitee at a time, and nothing is named until they tap. The last invitee left
- * for the last voice is asked the same way, so it is one more tap. `skip` holds names answered "Not now".
- * Null when there is nobody to ask about or fewer than two voices could be meant (a single guest and a
- * single voice with the person's own voice known is `singleGuest`).
- */
-export function whichVoiceOf<V extends NamedVoice>(
-  voices: readonly V[],
-  attendees: readonly string[] | null | undefined,
-  skip: readonly string[] = [],
-): WhichVoice<V> | null {
-  const open = voices.filter((v) => v.id !== ME_SPEAKER_ID && !v.named);
-  if (open.length === 0 || open.length > MAX_QUESTION_VOICES) return null;
-  const name = unplacedInvitees(voices, attendees).find((n) => !skip.some((s) => same(s, n)));
-  return name ? { name, voices: open } : null;
 }
 
 // ---------------------------------------------------------------------------

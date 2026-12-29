@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { consentWordingFor } from '@/lib/consentWording';
@@ -20,7 +20,7 @@ import {
 } from './outcomeView';
 import { formatMoment, speakerInitial } from './sessionFormat';
 import { SpeakerPicker } from './SpeakerPicker';
-import { ME_SPEAKER_ID, nameSuggestions, singleGuest, unplacedInvitees, whichVoice, whichVoiceOf } from './speakerNames';
+import { ME_SPEAKER_ID, nameSuggestions, singleGuest, unplacedInvitees } from './speakerNames';
 
 const NO_ATTENDEES: readonly string[] = [];
 
@@ -97,7 +97,7 @@ function useVoices(meetingId: string) {
 // Who spoke
 // ---------------------------------------------------------------------------
 
-/** The name "No" was answered for, kept on this device so the question is not asked again. */
+/** The suggested name the person turned down, kept on this device so the question is not asked again. */
 function useDeclinedGuess(meetingId: string) {
   const key = `skjald.speaker-guess-declined.${meetingId}`;
   const [declined, setDeclinedState] = useState<string | null>(null);
@@ -117,30 +117,6 @@ function useDeclinedGuess(meetingId: string) {
     }
   };
   return [declined, setDeclined] as const;
-}
-
-/** The invitees answered "Not now" for the which-voice question, kept on this device so it moves on to the next one. */
-function useDeclinedNames(meetingId: string) {
-  const key = `skjald.which-voice-declined.${meetingId}`;
-  const [declined, setDeclinedState] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(key) ?? '[]');
-      setDeclinedState(Array.isArray(raw) ? raw.filter((n): n is string => typeof n === 'string') : []);
-    } catch {
-      setDeclinedState([]);
-    }
-  }, [key]);
-  const decline = (name: string) => {
-    const next = [...declined, name];
-    setDeclinedState(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      // Storage unavailable: stays dismissed for this visit.
-    }
-  };
-  return [declined, decline] as const;
 }
 
 /**
@@ -224,6 +200,7 @@ function WhoSpoke({
   meetingId,
   attendees,
   speakers,
+  callVoices,
   duration,
   onChanged,
   reloadKey,
@@ -233,6 +210,8 @@ function WhoSpoke({
   attendees: readonly string[];
   /** The session's speakers, the person recording among them. */
   speakers: readonly { id: string; name: string }[];
+  /** Voices on the call track before the invitee cap. */
+  callVoices?: number | null;
   /** The meeting's length in seconds, to say how long each voice spoke. */
   duration: number | null;
   onChanged: () => void;
@@ -266,39 +245,7 @@ function WhoSpoke({
 
   const offered = hasInvite ? attendees : guesses;
   const [declined, setDeclined] = useDeclinedGuess(meetingId);
-  const [declinedNames, declineName] = useDeclinedNames(meetingId);
-  const guess = useMemo(() => singleGuest(speakers, voices, attendees), [speakers, voices, attendees]);
-
-  // Two voices and one other person on the invite: that voice is named for them, with a way back.
-  // Once per voice (`tried`), and never again for a name the person took away (`declined`).
-  const tried = useRef<string | null>(null);
-  useEffect(() => {
-    if (!guess || declined === guess.name || tried.current === guess.voiceId) return;
-    tried.current = guess.voiceId;
-    const { voiceId, name } = guess;
-    void (async () => {
-      try {
-        await sessionService.nameVoice(voiceId, name);
-        await reload();
-        onChanged();
-        toast(`Named the other voice ${name}, from the invite`, {
-          action: {
-            label: 'Not them',
-            onClick: () => {
-              setDeclined(name);
-              sessionService
-                .nameVoice(voiceId, '')
-                .then(() => reload())
-                .then(onChanged)
-                .catch(() => {});
-            },
-          },
-        });
-      } catch {
-        // Left unnamed: the chips still let the person name it.
-      }
-    })();
-  }, [guess, declined]); // eslint-disable-line react-hooks/exhaustive-deps
+  const guess = useMemo(() => singleGuest(speakers, voices, attendees, callVoices), [speakers, voices, attendees, callVoices]);
 
   const save = async (voice: SessionVoice, name: string) => {
     try {
@@ -328,13 +275,12 @@ function WhoSpoke({
     );
   }
   const unplaced = unplacedInvitees(voices, attendees);
-  // Two voices and one invitee ask as before. With more voices or invitees the next invitee is asked about,
-  // unless the single-guest rule above has the voice (then "Not them" must not turn into a second question).
-  const question = whichVoice(voices, attendees) ?? (guess ? null : whichVoiceOf(voices, attendees, declinedNames));
   return (
     <>
       <div aria-label="Who spoke" className="flex flex-wrap gap-1.5">
         {voices.map((v, i) => {
+          // The one guest on the invite: the chip asks, and a tap confirms. Nothing is named before that.
+          const suggested = guess && guess.voiceId === v.id && declined !== guess.name ? guess.name : null;
           const body = (
             <>
               <span
@@ -346,11 +292,28 @@ function WhoSpoke({
               >
                 {speakerInitial(v.name, v.named)}
               </span>
-              {v.name}
+              {suggested ? `${suggested}?` : v.name}
               <span className="text-[0.75rem] font-normal text-dim">{shareLabel(v.share)}</span>
             </>
           );
           const style = 'glass relative flex min-h-7 items-center gap-1.5 py-0.5 pl-1.5 pr-3 text-[0.8125rem] font-medium text-fg after:absolute after:-inset-y-[3px] after:inset-x-0 after:content-[\'\']';
+          if (suggested) {
+            return (
+              <span key={v.id} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void save(v, suggested)}
+                  aria-label={`Confirm that ${v.name} is ${suggested}`}
+                  className={cn(style, 'press border-cyan')}
+                >
+                  {body}
+                </button>
+                <button type="button" onClick={() => setDeclined(suggested)} aria-label={`Not ${suggested}`} className={cn(style, 'press px-2 text-dim hover:border-cyan')}>
+                  <X aria-hidden className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          }
           return v.id === ME_SPEAKER_ID ? (
             <span key={v.id} className={style}>
               {body}
@@ -368,19 +331,6 @@ function WhoSpoke({
           );
         })}
       </div>
-      {question && declined !== question.name && !declinedNames.includes(question.name) && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-lede">
-          <span>{question.voices.length === 1 ? `Is ${question.voices[0].name} ${question.name}?` : `Which voice is ${question.name}?`}</span>
-          {question.voices.map((v) => (
-            <button key={v.id} type="button" className="glass press min-h-7 px-3 py-0.5 font-medium text-fg hover:border-cyan" onClick={() => void save(v, question.name)}>
-              {question.voices.length === 1 ? 'Yes' : v.name}
-            </button>
-          ))}
-          <button type="button" className="press px-2 text-dim" onClick={() => declineName(question.name)}>
-            Not now
-          </button>
-        </div>
-      )}
       {unplaced.length > 0 && (
         <div aria-label="Invited" className="flex flex-wrap items-center gap-1.5 text-[0.75rem] text-dim">
           <span>Invited</span>
@@ -669,6 +619,7 @@ export function OutcomeTab({
         meetingId={session.id}
         attendees={session.calendarEvent?.attendees ?? NO_ATTENDEES}
         speakers={session.speakers}
+        callVoices={session.callVoices}
         duration={session.duration}
         onChanged={onChanged}
         reloadKey={session}

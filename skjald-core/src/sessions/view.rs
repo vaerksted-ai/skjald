@@ -112,6 +112,8 @@ pub struct SessionView {
     /// changed, added up). 0 when nothing was corrected; speaker-only corrections count nothing.
     pub corrected_words: u32,
     pub speakers: Vec<SessionSpeaker>,
+    /// Voices heard on the call track before the invitee cap. None without a call track.
+    pub call_voices: Option<i64>,
     /// The recording on disk. A host that plays it through a scope (Tauri's asset protocol)
     /// allows it before handing this to the UI.
     pub audio_path: Option<String>,
@@ -275,6 +277,12 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
         lines,
         corrected_words: crate::dictionary::corrected_word_count(pool, meeting_id).await as u32,
         speakers,
+        call_voices: sqlx::query_scalar::<_, Option<i64>>("SELECT call_voices FROM meetings WHERE id = ?")
+            .bind(meeting_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| format!("Failed to load the call voice count: {}", e))?
+            .flatten(),
         audio_bytes: audio_path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()),
         audio_path,
         folder_path: meeting.folder_path.clone(),
