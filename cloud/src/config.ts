@@ -80,7 +80,7 @@ const Env = z.object({
   // Apple (StoreKit 2). Unset APPLE_ROOT_CERTS_DIR: PUT /v1/entitlements/apple answers 503.
   APPLE_ROOT_CERTS_DIR: z.string().optional(),
   APPLE_BUNDLE_ID: z.string().default("skjald.vaerksted.ai"),
-  // The App Store consumable that sells one top-up pack (10 hours, 60 kr). Must be the product id created in App Store Connect.
+  // The App Store consumable that sells one top-up pack (10 hours, 70 kr). Must be the product id created in App Store Connect.
   APPLE_TOPUP_PRODUCT_ID: z.string().default("3008"),
   // Numeric App Store app id. Apple requires it to verify PRODUCTION transactions; without it only sandbox ones verify.
   // An empty string (docker compose passes `${APPLE_APP_ID:-}` through as "") means unset, not 0.

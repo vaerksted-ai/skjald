@@ -83,6 +83,8 @@ export interface SessionView {
   audioBytes: number | null;
   folderPath: string | null;
   diarizationRunning: boolean;
+  /** Words the person changed in corrected lines, summed over the meeting. */
+  correctedWords: number;
 }
 
 export interface Destination {

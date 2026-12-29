@@ -169,7 +169,7 @@ const STRIPE_AMOUNTS: Record<string, number> = {
   skjald_cloud_59_monthly: 5900,
   skjald_cloud_79_monthly: 7900,
   skjald_cloud_149_monthly: 14900,
-  skjald_cloud_topup_hour: 600,
+  skjald_cloud_topup_hour: 700,
 };
 
 describe("the routes", () => {
@@ -271,7 +271,7 @@ describe("the routes", () => {
     expect(calls).toContain("price:skjald_cloud_topup_hour");
     expect(calls.some((c) => c.startsWith("topup:") && c.endsWith(":price_x:10:https://skjald.app/terms"))).toBe(true);
 
-    const session = (sid: string, extra: Record<string, unknown> = {}) => ({ id: sid, mode: "payment", payment_status: "paid", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, ...extra });
+    const session = (sid: string, extra: Record<string, unknown> = {}) => ({ id: sid, mode: "payment", payment_status: "paid", amount_total: 7000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, ...extra });
     const post = async (type: string, obj: Record<string, unknown>) => {
       const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, created: ++eventClock, data: { object: obj } });
       return app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
@@ -281,7 +281,7 @@ describe("the routes", () => {
     expect((await pool.query("SELECT 1 FROM topups WHERE account_id = $1", [id])).rowCount).toBe(0);
     expect((await post("checkout.session.completed", session("cs_1"))).status).toBe(200);
     expect((await post("checkout.session.async_payment_succeeded", session("cs_1"))).status).toBe(200); // the same session again
-    expect((await pool.query("SELECT hours, words, amount FROM topups WHERE account_id = $1", [id])).rows).toEqual([{ hours: 10, words: 90000, amount: 6000 }]);
+    expect((await pool.query("SELECT hours, words, amount FROM topups WHERE account_id = $1", [id])).rows).toEqual([{ hours: 10, words: 90000, amount: 7000 }]);
 
     // 36,000 plan words plus 90,000 bought: 126,000 in all, and /v1/me shows the bought part.
     let st = await standing(pool, cfg, id, new Date(NOW));
@@ -321,7 +321,7 @@ describe("the routes", () => {
     };
     const planBody = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_refund", lookup: "skjald_cloud_29_monthly", metadata: { account_id: id } })));
     await app().request("/v1/webhooks/stripe", { method: "POST", body: planBody, headers: { "stripe-signature": sign(planBody) } });
-    const session = { id: "cs_refund", mode: "payment", payment_status: "paid", payment_intent: "pi_refund", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" } };
+    const session = { id: "cs_refund", mode: "payment", payment_status: "paid", payment_intent: "pi_refund", amount_total: 7000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" } };
     await post("checkout.session.completed", session);
     const balance = async () => (await standing(pool, cfg, id, new Date(NOW))).topupWords;
     expect(await balance()).toBe(90000);
@@ -351,7 +351,7 @@ describe("the routes", () => {
     };
     const planBody = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_refund_used", lookup: "skjald_cloud_29_monthly", metadata: { account_id: id } })));
     await app().request("/v1/webhooks/stripe", { method: "POST", body: planBody, headers: { "stripe-signature": sign(planBody) } });
-    const pack = (n: string) => ({ id: `cs_${n}`, mode: "payment", payment_status: "paid", payment_intent: `pi_${n}`, amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" } });
+    const pack = (n: string) => ({ id: `cs_${n}`, mode: "payment", payment_status: "paid", payment_intent: `pi_${n}`, amount_total: 7000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" } });
     const balance = async () => (await standing(pool, cfg, id, new Date(NOW))).topupWords;
     await post("checkout.session.completed", pack("first"));
     // Four of the ten hours are used (36,000 words) before the refund.
@@ -448,7 +448,7 @@ describe("card billing switched off", () => {
     expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id = 'stripe:sub_off'")).rowCount).toBe(0);
     expect((await pool.query("SELECT 1 FROM stripe_events WHERE id = $1", [ev.id])).rowCount).toBe(0);
     // A top-up payment and a full refund are ignored the same way.
-    const topup = JSON.stringify({ id: `evt_${randomUUID()}`, type: "checkout.session.completed", created: ++eventClock, data: { object: { id: "cs_off_topup", mode: "payment", payment_status: "paid", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, payment_intent: "pi_off" } } });
+    const topup = JSON.stringify({ id: `evt_${randomUUID()}`, type: "checkout.session.completed", created: ++eventClock, data: { object: { id: "cs_off_topup", mode: "payment", payment_status: "paid", amount_total: 7000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, payment_intent: "pi_off" } } });
     const refund = JSON.stringify({ id: `evt_${randomUUID()}`, type: "charge.refunded", created: ++eventClock, data: { object: { id: "ch_off", payment_intent: "pi_off", refunded: true } } });
     expect([(await post(topup)).status, (await post(refund)).status]).toEqual([200, 200]);
     expect((await pool.query("SELECT 1 FROM topups WHERE account_id = $1", [id])).rowCount).toBe(0);

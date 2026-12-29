@@ -34,6 +34,7 @@ final class TimelineStore: ObservableObject {
         let info = Bundle.main.infoDictionary
         diagNote(category: "app", message: "Skjald \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?")), iOS \(UIDevice.current.systemVersion), \(ProcessMemory.footprintMB() ?? -1) MB in use")
         OutcomeActions.wire(core: opened)
+        MemoryWatch.onWarning = { diagNote(category: "memory", message: "memory warning: freed the speech models (\(opened.speechEngineRelease()))") }
         // Ask answers through the same core (and the on-device model `Intelligence.attach` registered).
         AskServices.core.value = Intelligence.attach(to: opened).ask
         // An erasure that blanked outcomes rewrites them (Settings > Privacy > Remove a person).

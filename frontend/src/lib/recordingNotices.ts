@@ -5,7 +5,7 @@
  * Pure: the screen feeds in what the core reported.
  */
 
-export type RecordingNoticeKind = 'storage' | 'noisy' | 'long';
+export type RecordingNoticeKind = 'storage' | 'noisy' | 'long' | 'deviceLoad';
 
 export interface RecordingNotice {
   kind: RecordingNoticeKind;
@@ -92,4 +92,21 @@ export function longNotice(batteryLevel: number | null, device: string): Recordi
 
 export function longRecording(seconds: number): boolean {
   return seconds >= LONG_RECORDING_SECONDS;
+}
+
+/**
+ * Hot (serious or critical thermal state) or in Low Power Mode. Twin of `RecordingNotices.deviceLoadNotice` in the
+ * native app; the webview has no thermal reading yet, so nothing calls it.
+ */
+export function deviceLoadNotice(hot: boolean, device: string): RecordingNotice {
+  return {
+    kind: 'deviceLoad',
+    tag: hot ? 'Running hot' : 'Low Power Mode',
+    title: hot ? `The ${device} is hot` : 'Working a little slower',
+    body: hot
+      ? `Skjald is doing less so the ${device} can cool down. The audio is still being recorded, and the write-up waits until it has cooled.`
+      : `Low Power Mode makes the ${device} slower. The audio is still being recorded, and the write-up waits until you turn it off.`,
+    primary: 'Got it',
+    secondary: null,
+  };
 }

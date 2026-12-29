@@ -228,6 +228,16 @@ enum PlanLogic {
                          usedFraction: min(1, max(0, usedWords / limitWords)))
     }
 
+    /// The line on the plan sheet about the free Cloud allowance the service has granted (`CloudAccountStatus.trialWordsLeft`),
+    /// or nil when there is none: the service decides who gets words (`TRIAL_WORDS`), so nothing is promised before it says so.
+    /// Whole minutes only; under one minute left counts as nothing.
+    static func freeAllowanceLine(trialWordsLeft: Double?) -> String? {
+        guard let words = trialWordsLeft, words > 0 else { return nil }
+        let minutes = Int(words / Double(PlanConfig.wordsPerAudioMinute))
+        guard minutes >= 1 else { return nil }
+        return "Free to try: about \(minutes) \(minutes == 1 ? "minute" : "minutes") of Cloud, once. A plan carries on after it."
+    }
+
     /// "8 Nov" from a local day `YYYY-MM-DD`; nil for anything else.
     static func shortDay(_ day: String?) -> String? {
         guard let day else { return nil }

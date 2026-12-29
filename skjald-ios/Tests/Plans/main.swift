@@ -132,6 +132,10 @@ check(PlanLogic.WriteMode.allCases.allSatisfy { !$0.explanation(device: "iPad").
 check(PlanLogic.WriteMode.device.explanation(device: "iPad").contains("iPad"), "the device is named")
 check(PlanLogic.offersModelRemoval(.cloudOnly, removableMb: 1700) && !PlanLogic.offersModelRemoval(.cloud, removableMb: 1700) && !PlanLogic.offersModelRemoval(.cloudOnly, removableMb: 0), "removal only with Cloud only and something to remove")
 check(PlanLogic.removeModelsTitle(removableMb: 1700) == "Remove downloaded models (1.7 GB)" && PlanLogic.removeModelsTitle(removableMb: 547) == "Remove downloaded models (547 MB)", "removal title")
+check(PlanLogic.freeAllowanceLine(trialWordsLeft: nil) == nil, "no free allowance known: nothing said")
+check(PlanLogic.freeAllowanceLine(trialWordsLeft: 0) == nil, "used up: nothing said")
+check(PlanLogic.freeAllowanceLine(trialWordsLeft: 100) == nil, "under a minute: nothing said")
+check(PlanLogic.freeAllowanceLine(trialWordsLeft: 9000) == "Free to try: about 60 minutes of Cloud, once. A plan carries on after it.", "9 000 words is 60 minutes")
 check(PlanLogic.cloudOnlyNeedsPlan(chosen: "cloud_only", signedIn: false, hasPlan: false), "Cloud only, signed out: the sheet opens")
 check(PlanLogic.cloudOnlyNeedsPlan(chosen: "cloud_only", signedIn: true, hasPlan: false), "Cloud only, signed in without a plan: the sheet opens")
 check(!PlanLogic.cloudOnlyNeedsPlan(chosen: "cloud_only", signedIn: true, hasPlan: true), "Cloud only with a plan: no sheet")
@@ -144,7 +148,8 @@ check(!PlanLogic.offersCloud(mode: "ask", answered: false, minutes: 45, ramMib: 
 check(PlanLogic.offersCloud(mode: "ask", answered: false, minutes: 10, ramMib: gb4), "short meeting on a small phone")
 check(!PlanLogic.offersCloud(mode: "ask", answered: true, minutes: 74, ramMib: gb4), "already answered")
 let gb6: UInt64 = 6 * 1024, gb7: UInt64 = 7 * 1024
-check(PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: false, dismissed: false), "trial card: weak phone, no plan, signed out, not dismissed")
+check(PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: false, signedIn: false, dismissed: false) == PlanConfig.trialCardOn, "trial card: weak phone, no plan, signed out, not dismissed (shown only while the switch is on)")
+check(!PlanConfig.trialCardOn, "trial card: off for 1.1 until Cloud plans are for sale")
 check(!PlanLogic.offersTrialCard(ramMib: gb7, hasPlan: false, signedIn: false, dismissed: false), "trial card: exactly 7 GiB is not weak")
 check(!PlanLogic.offersTrialCard(ramMib: gb8, hasPlan: false, signedIn: false, dismissed: false), "trial card: strong phone")
 check(!PlanLogic.offersTrialCard(ramMib: gb6, hasPlan: true, signedIn: false, dismissed: false), "trial card: has a Cloud plan")
@@ -241,10 +246,10 @@ check(MeetingRules.gate() == .open(left: nil, resets: nil) && MeetingRules.gate(
 check(MeetingGate.open(left: nil, resets: nil).afterThisMeeting == .open(left: nil, resets: nil), "no limit stays no limit once a take is spoken for")
 check(PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .en) == nil && PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .da) == nil && PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .sv) == nil, "the record screen shows no meetings-left line")
 
-// The sheet sells the two Cloud plans; first run still does not offer Cloud only (CTO, 10 Dec 2026)
-check(PlanConfig.sheetSellsPlans && !PlanConfig.cloudPlansForSale, "the sheet sells Cloud 29 and 59, and first run stays on this phone")
+// 1.1 sells no plan: the sheet is closed and first run stays on this phone (CTO, 27 Dec 2026; Apple products 3005 to 3008 have no metadata)
+check(!PlanConfig.sheetSellsPlans && !PlanConfig.cloudPlansForSale && !PlanConfig.trialCardOn, "1.1 sells no Cloud plan, and first run stays on this phone")
 let closedCopy = (PlanLogic.closedPoints + [PlanLogic.closedTitle]).joined(separator: " ").lowercased()
-check(PlanLogic.closedPoints.count == 3 && closedCopy.contains("free") && closedCopy.contains("no limit") && closedCopy.contains("optional") && closedCopy.contains("early access"), "the closed sheet (kept for when plans are switched off) says on-device is free with no limit, and Cloud is optional and in early access")
+check(PlanLogic.closedPoints.count == 3 && closedCopy.contains("free") && closedCopy.contains("no limit") && closedCopy.contains("optional") && closedCopy.contains("early access"), "the closed sheet (what 1.1 shows) says on-device is free with no limit, and Cloud is optional and in early access")
 for word in ["19", "49", "119", "kr", "per month", "a month", "subscribe", "3 free", "free meetings"] {
     check(!closedCopy.contains(word), "the closed sheet does not mention '\(word)'")
 }

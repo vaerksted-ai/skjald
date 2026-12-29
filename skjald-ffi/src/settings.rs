@@ -12,6 +12,14 @@ use skjald_core::settings::{
 
 use crate::{SkjaldCore, SkjaldError};
 
+/// Tells the core which country the device is in, so "Where you record" starts from it instead of Denmark: pass the
+/// phone's Region (`Locale.current.region?.identifier`, or a locale tag such as `de_DE`). Call once at launch, before the
+/// first recording. A country the person chose in Settings still wins. Anything with no country in it clears the hint.
+#[uniffi::export]
+pub fn consent_set_host_region(tag: String) {
+    consent::set_host_region(&tag);
+}
+
 impl SkjaldCore {
     fn data_dir(&self) -> PathBuf {
         use skjald_core::host::Host;
@@ -531,10 +539,15 @@ impl SkjaldCore {
     }
 
     /// "Delete everything". The phrase is checked here, so a caller that skips the dialog cannot skip
-    /// it. Emits `wipe-progress { done, total }`. The caller must not start it while a recording runs.
+    /// it. Emits `wipe-progress { done, total }`. Refuses while a recording runs: the wipe also removes
+    /// folders no session points at, and a take in progress has no session row until it is saved. The
+    /// check lives here, not only in the dialog (the app's `SettingsHooks.isRecording` is not wired).
     pub async fn delete_everything(&self, confirmation: String) -> Result<WipeReport, SkjaldError> {
         if !privacy::wipe::phrase_matches(&confirmation) {
             return Err(failed(format!("Type \"{}\" to confirm.", privacy::wipe::CONFIRM_PHRASE)));
+        }
+        if self.recording().state().is_recording {
+            return Err(failed("Stop the recording first.".to_string()));
         }
         let host = self.host.clone();
         let report = privacy::wipe::wipe(&self.pool, &self.recordings_roots(), move |done, total| {
