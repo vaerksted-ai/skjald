@@ -179,6 +179,9 @@ a { color: inherit; }
 .tiers { display:grid; gap: var(--s4); }
 @media (min-width: 880px) { .tiers { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 640px) { .tiers.tiers-2 { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 640px) { .tiers.tiers-4 { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1100px) { .tiers.tiers-4 { grid-template-columns: repeat(4, 1fr); } }
+.tiers-note { margin-top: var(--s4); color: var(--muted, inherit); }
 .tier { background:var(--surface); border:1px solid var(--rule); border-radius: var(--radius); padding: var(--s5); display:grid; gap: var(--s2); align-content:start; }
 .tier[data-featured] { border: 2px solid var(--accent); }
 .tier h3 { font-size:1.15rem; }
