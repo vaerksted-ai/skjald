@@ -1,7 +1,7 @@
 //! Sign in to a Skjald account with Google, for a host that shows the browser page itself (the SwiftUI app's
 //! `ASWebAuthenticationSession`). Two calls around the sheet, like the calendar's (`calendar::service`):
 //! [`begin`] makes the URL, [`complete`] checks the redirect, trades the code for Google's ID token and hands it
-//! to the service (`account::sign_in_google`). Identity only (`openid email`): no calendar scope, no refresh token.
+//! to the service (`account::sign_in_google`). Identity only (`openid email`): no calendar scope. Offline access is asked for so the refresh token can be kept on the device and revoked when the account is deleted.
 
 use super::account::{self, CloudStatus};
 use super::processing::CloudError;
@@ -76,7 +76,10 @@ pub async fn complete(
     let id_token = tokens
         .id_token
         .ok_or_else(|| CloudError::Service("Google did not return an ID token. Please try again.".into()))?;
-    account::sign_in_google(pool, &id_token, &flow.nonce).await
+    let status = account::sign_in_google(pool, &id_token, &flow.nonce).await?;
+    // Kept on this device only, for "Delete account" to revoke. Never sent to the service.
+    account::remember_google_refresh_token(pool, tokens.refresh_token.as_deref()).await;
+    Ok(status)
 }
 
 #[cfg(test)]
@@ -90,6 +93,8 @@ mod tests {
         let url = url::Url::parse(&r.auth_url).unwrap();
         let q: HashMap<_, _> = url.query_pairs().into_owned().collect();
         assert_eq!(q["scope"], "openid email");
+        assert_eq!(q["access_type"], "offline", "a refresh token is what account deletion revokes");
+        assert_eq!(q["prompt"], "select_account consent");
         assert_eq!(q["redirect_uri"], "com.googleusercontent.apps.123-abc:/oauth2redirect");
         assert!(q["nonce"].len() >= 8);
         cancel(&r.flow_id);

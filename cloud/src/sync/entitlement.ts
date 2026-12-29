@@ -1,5 +1,6 @@
 import type { Config } from "../config.js";
 import type { Pool } from "../db.js";
+import { RENEWAL_TOLERANCE_HOURS } from "../tiers.js";
 
 const DAY = 86400_000;
 
@@ -48,7 +49,7 @@ export async function activePlan(pool: Pool, accountId: string, now: Date): Prom
        FROM subscriptions s
        JOIN sync_plans p ON p.tier_id = s.tier_id
        JOIN tiers t ON t.id = s.tier_id
-      WHERE s.account_id = $1 AND ((s.status IN ('active','grace') AND s.period_end > $2) OR s.status = 'billing_retry')
+      WHERE s.account_id = $1 AND ((s.status IN ('active','grace') AND s.period_end + (CASE WHEN s.status = 'active' AND s.will_renew THEN interval '${RENEWAL_TOLERANCE_HOURS} hours' ELSE interval '0' END) > $2) OR s.status = 'billing_retry')
       ORDER BY t.rank DESC LIMIT 1`,
     [accountId, now],
   );

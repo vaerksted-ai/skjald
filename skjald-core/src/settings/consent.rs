@@ -64,14 +64,43 @@ pub fn region_from_locale(tag: &str) -> Option<String> {
     tag.split(['_', '-']).skip(1).find_map(normalize_region)
 }
 
-/// Best effort from the process environment. GUI apps on macOS and iOS usually
-/// have none of these set, which is why the result is flagged `detected` and the
-/// frontend, which sees the webview's own locale, may override it.
+/// The country the host app read from the device (the phone's Region setting), if it told us. A GUI app has no `LANG`,
+/// so without this a German phone would fall through to [`DEFAULT_REGION`] and record with no consent hold.
+static HOST_REGION: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// A country code or a locale tag (`DE`, `de_DE`, `da-DK`) from the host app: the country it names, or `None` for
+/// anything with no country in it. A bare two-letter code counts as a country only in capitals, as iOS reports a
+/// region: `en` is a language, and reading it as the country EN would hide a real locale behind it.
+pub fn region_from_host_tag(tag: &str) -> Option<String> {
+    let t = tag.trim();
+    if t.len() == 2 && t.chars().all(|c| c.is_ascii_uppercase()) {
+        return normalize_region(t);
+    }
+    region_from_locale(t)
+}
+
+/// Tells the core where the device is. Call once at launch, before the first recording. An empty or unusable tag
+/// clears it. A country the person chose in Settings still wins over this.
+pub fn set_host_region(tag: &str) {
+    if let Ok(mut slot) = HOST_REGION.write() {
+        *slot = region_from_host_tag(tag);
+    }
+}
+
+/// The region to use when the person has not chosen one: the host's, else the process environment's, else `None`.
+/// Pure so it can be tested without touching the process.
+pub fn pick_detected_region(host: Option<&str>, env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    host.and_then(region_from_host_tag)
+        .or_else(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| env(k)).find_map(|v| region_from_locale(&v)))
+}
+
+/// Best effort: what the host app reported, else the process environment. GUI apps on macOS and iOS usually
+/// have none of the environment variables set, which is why the result is flagged `detected` and the
+/// frontend, which sees the webview's own locale, may override it (the SwiftUI app reports the device region
+/// through [`set_host_region`]).
 pub fn detect_region() -> Option<String> {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok())
-        .find_map(|v| region_from_locale(&v))
+    let host = HOST_REGION.read().ok().and_then(|g| g.clone());
+    pick_detected_region(host.as_deref(), |k| std::env::var(k).ok())
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -187,6 +216,33 @@ mod tests {
         assert_eq!(region_from_locale("C"), None);
         assert_eq!(region_from_locale("POSIX"), None);
         assert_eq!(region_from_locale("en"), None);
+    }
+
+    #[test]
+    fn the_hosts_country_comes_from_a_code_or_a_locale_tag() {
+        assert_eq!(region_from_host_tag("DE"), Some("DE".into()));
+        assert_eq!(region_from_host_tag(" DE "), Some("DE".into()));
+        assert_eq!(region_from_host_tag("de"), None, "a lower-case pair is a language");
+        assert_eq!(region_from_host_tag("de_DE"), Some("DE".into()));
+        assert_eq!(region_from_host_tag("da-DK"), Some("DK".into()));
+        assert_eq!(region_from_host_tag("en"), None, "a language alone is not a country");
+        assert_eq!(region_from_host_tag(""), None);
+    }
+
+    #[test]
+    fn a_german_phone_is_strict_even_with_no_environment() {
+        let none = |_: &str| None;
+        let region = pick_detected_region(Some("DE"), none).expect("the host said Germany");
+        assert!(ConsentSettings::new(&region, "detected").strict);
+    }
+
+    #[test]
+    fn the_host_beats_the_environment_and_the_environment_beats_nothing() {
+        let env = |k: &str| (k == "LANG").then(|| "fr_FR.UTF-8".to_string());
+        assert_eq!(pick_detected_region(Some("DE"), env), Some("DE".into()));
+        assert_eq!(pick_detected_region(None, env), Some("FR".into()));
+        assert_eq!(pick_detected_region(Some("en"), env), Some("FR".into()), "an unusable host tag falls through");
+        assert_eq!(pick_detected_region(None, |_: &str| None), None);
     }
 
     #[tokio::test]

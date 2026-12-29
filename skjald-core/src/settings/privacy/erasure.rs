@@ -953,8 +953,17 @@ pub async fn run_erasure(
             let done = if mode == ErasureMode::DeleteSessions {
                 delete_session(&mut conn, m).await.map(|_| {
                     if let Some(folder) = &m.folder_path {
-                        if !files::delete_session_folder(Path::new(folder), roots) {
-                            log::warn!("erasure: the folder of session {} was not removed", m.id);
+                        // The stored path can be stale after a restore; find the folder by name.
+                        match crate::settings::retention::resolve_session_folder(Path::new(folder), roots) {
+                            Some(found) => {
+                                if !files::delete_session_folder(&found, roots) {
+                                    log::warn!("erasure: the folder of session {} was not removed", m.id);
+                                }
+                            }
+                            None if Path::new(folder).exists() => {
+                                log::warn!("erasure: the folder of session {} is outside the recordings folders", m.id)
+                            }
+                            None => log::warn!("erasure: the folder of session {} was not found on disk", m.id),
                         }
                     }
                     (0, 0)
@@ -966,7 +975,9 @@ pub async fn run_erasure(
                             rewrite_outcomes.push(m.id.clone());
                         }
                         if let Some(folder) = &m.folder_path {
-                            let report = files::rewrite_session_folder(Path::new(folder), roots, &needle, &change.removed);
+                            let located = crate::settings::retention::resolve_session_folder(Path::new(folder), roots)
+                                .unwrap_or_else(|| PathBuf::from(folder));
+                            let report = files::rewrite_session_folder(&located, roots, &needle, &change.removed);
                             if let Some(new) = report.new_folder {
                                 let _ = sqlx::query("UPDATE meetings SET folder_path = ? WHERE id = ?")
                                     .bind(new.to_string_lossy().to_string())

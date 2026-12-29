@@ -6,7 +6,7 @@ import type { SessionLine, SessionView } from '@/services/sessionService';
 import type { SessionAudio } from '@/components/ios/session/useSessionAudio';
 import { cn } from '@/lib/utils';
 import { isFlagged, lineAction, lineMarker } from './lineCorrection';
-import { formatMoment } from './sessionFormat';
+import { correctedWordsLine, formatMoment } from './sessionFormat';
 import { transcriptRows } from './transcriptRows';
 
 /** The timestamp column shared by the Transcript and Notes tabs: cyan mono, 44 px wide. */
@@ -165,6 +165,7 @@ export function TranscriptTab({
   const quiet = mostlyDoubted(session.lines);
   const pct = audio.duration > 0 ? Math.min(100, (audio.current / audio.duration) * 100) : 0;
   const listening = audio.playing || audio.current > 0;
+  const corrected = correctedWordsLine(session.correctedWords);
 
   return (
     <div className="animate-fade">
@@ -249,6 +250,8 @@ export function TranscriptTab({
           {desk ? 'Click a line to hear it. Click a name to say who is speaking. Edit fixes a word.' : 'Tap a line to hear it. Tap a name to say who is speaking. Hold a line to fix a word.'}
         </p>
       )}
+
+      {corrected && <p className="mt-1 text-[0.8125rem] leading-normal text-dim">{corrected}</p>}
     </div>
   );
 }

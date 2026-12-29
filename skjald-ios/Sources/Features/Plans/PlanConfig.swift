@@ -19,9 +19,11 @@ enum PlanConfig {
     /// back to the device, as it does at any plan's cap (Sebastian, 17 Dec 2026; raised from 30 hours the same day).
     static let cloudUnlimitedFairUseHours = 60
 
-    /// Whether the plan sheet sells Cloud 29 and Cloud 59. On: build 1.1 sells them. On-device use stays free with no
-    /// meeting limit (Sebastian, 10 Dec 2026); what the plans add is Cloud processing, webhooks and integrations.
-    static let sheetSellsPlans = true
+    /// Whether the plan sheet sells Cloud 29 and Cloud 59. **Off** for 1.1, as the CTO set it on 27 Dec 2026: Apple products
+    /// 3005 to 3008 have no metadata in App Store Connect, so no plan can be bought or reviewed. Off shows the closed sheet and
+    /// hides "See plans". Switch on only once the products read Ready to Submit. On-device use stays free with no meeting limit
+    /// (Sebastian, 10 Dec 2026); what the plans add is Cloud processing, webhooks and integrations.
+    static let sheetSellsPlans = false
 
     /// Whether first run offers the "Skjald Cloud only" card and the Cloud lines that go with it. **Off**, as the CTO set it
     /// on 10 Dec 2026: first run offers only "On this phone". Selling the plans on the sheet does not turn this on.
