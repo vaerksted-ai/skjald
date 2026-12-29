@@ -207,31 +207,50 @@ async function refundTopup(client: { query: Pool["query"] }, charge: StripeCharg
   return (await refundTopups(client, "payment_intent", charge.payment_intent)) > 0 ? "topup_refunded" : "ignored";
 }
 
-/**
- * Ends the card subscription that this charge paid for: access stops now (status revoked, period_end = now, like an Apple REFUND) and the
- * Stripe subscription is cancelled, because otherwise it keeps billing and its next customer.subscription.updated would switch access back on.
- * Only the subscription whose CURRENT period the charge paid for (charged since a day before the period began): a refund of an old invoice
- * must not end a plan that is paid up. Throws when Stripe cannot be reached, so the whole event rolls back and Stripe retries it.
- */
-async function endSubscriptionAccess(client: { query: Pool["query"] }, stripe: StripeSubscriptionCanceller | undefined, customerId: string, chargedAtSec: number | undefined, now: Date): Promise<"subscription_ended" | "ignored"> {
-  const { rows } = await client.query(
-    `SELECT original_transaction_id FROM subscriptions s JOIN accounts a ON a.id = s.account_id
+/** The card subscriptions that this charge paid for: the CURRENT period was charged for (charged since a day before the period began), still live. */
+const ENDABLE_SQL = `SELECT s.original_transaction_id FROM subscriptions s JOIN accounts a ON a.id = s.account_id
      WHERE a.stripe_customer_id = $1 AND s.provider = 'stripe' AND s.status IN ('active','grace','billing_retry')
-       AND ($2::timestamptz IS NULL OR s.period_start - interval '1 day' <= $2) FOR UPDATE OF s`,
-    [customerId, chargedAtSec ? new Date(chargedAtSec * 1000) : null],
-  );
+       AND ($2::timestamptz IS NULL OR s.period_start - interval '1 day' <= $2)`;
+const chargedAt = (sec: number | undefined) => (sec ? new Date(sec * 1000) : null);
+
+/**
+ * Step 1 of ending a card subscription, run BEFORE any connection is taken: cancel at Stripe every subscription this charge paid for, so no
+ * network call happens while a transaction, row lock or pool client is held. Stripe keeps billing (and its next customer.subscription.updated
+ * would switch access back on) unless it is cancelled, so a failure here throws, nothing is recorded and Stripe retries the event. Already
+ * cancelled (404) counts as done, which also makes a retry after a later failure harmless. A top-up's charge cancels nothing.
+ * Returns the ids it cancelled; endSubscriptionAccess refuses to revoke any other.
+ */
+async function cancelPaidSubscriptions(pool: Pool, stripe: StripeSubscriptionCanceller | undefined, customerId: string, chargedAtSec: number | undefined, paymentIntent: string | null | undefined): Promise<Set<string>> {
+  const done = new Set<string>();
+  if (!stripe) return done;
+  if (paymentIntent && ((await pool.query("SELECT 1 FROM topups WHERE payment_intent = $1", [paymentIntent])).rowCount ?? 0) > 0) return done;
+  const { rows } = await pool.query(ENDABLE_SQL, [customerId, chargedAt(chargedAtSec)]);
   for (const r of rows) {
     const id = r.original_transaction_id as string;
+    try {
+      await stripe.cancelSubscription(id.replace(/^stripe:/, ""));
+    } catch (e) {
+      if (!(e instanceof StripeError && e.status === 404)) throw e; // already cancelled: done
+    }
+    done.add(id);
+  }
+  return done;
+}
+
+/**
+ * Step 2, inside the transaction (no network): ends access to the card subscription that this charge paid for (status revoked, period_end = now,
+ * like an Apple REFUND). Only the subscription whose CURRENT period the charge paid for: a refund of an old invoice must not end a plan that is
+ * paid up. A live subscription that is not in `cancelled` (it appeared since step 1) is NOT revoked without being cancelled: the event throws
+ * and rolls back, Stripe retries it and step 1 then cancels it.
+ */
+async function endSubscriptionAccess(client: { query: Pool["query"] }, stripe: StripeSubscriptionCanceller | undefined, cancelled: Set<string>, customerId: string, chargedAtSec: number | undefined, now: Date): Promise<"subscription_ended" | "ignored"> {
+  const { rows } = await client.query(`${ENDABLE_SQL} FOR UPDATE OF s`, [customerId, chargedAt(chargedAtSec)]);
+  for (const r of rows) {
+    const id = r.original_transaction_id as string;
+    if (stripe && !cancelled.has(id)) throw new Error(`stripe subscription ${id} was not cancelled before it was revoked; retry the event`);
     await client.query("UPDATE subscriptions SET status = 'revoked', will_renew = false, period_end = LEAST(period_end, $2), last_notification_at = GREATEST(COALESCE(last_notification_at, $2), $2), updated_at = now() WHERE original_transaction_id = $1", [id, now]);
     // last_notification_at moves to now: a customer.subscription.updated created before the refund but delivered after it is then stale and cannot switch the plan back on.
-    if (stripe) {
-      try {
-        await stripe.cancelSubscription(id.replace(/^stripe:/, ""));
-      } catch (e) {
-        if (!(e instanceof StripeError && e.status === 404)) throw e; // already cancelled: done
-      }
-    }
-    else log("error", "stripe_subscription_not_cancelled", { id, reason: "no Stripe client; it will keep billing" });
+    if (!stripe) log("error", "stripe_subscription_not_cancelled", { id, reason: "no Stripe client; it will keep billing" });
   }
   return rows.length > 0 ? "subscription_ended" : "ignored";
 }
@@ -247,9 +266,14 @@ export async function applyEvent(
   // The charge a dispute names is looked up BEFORE a connection is taken: a slow Stripe call must not hold a pool client (and the row locks) open.
   // A failure here throws before anything was recorded, so Stripe retries the event.
   let disputeCharge: StripeCharge | undefined;
+  let cancelled = new Set<string>(); // Stripe subscriptions already cancelled, so the transaction below makes no network call
   if (event.type === "charge.dispute.created") {
     const d = event.data.object as unknown as StripeDispute;
     if (d.charge && stripe) disputeCharge = await stripe.getCharge(d.charge);
+    if (disputeCharge?.customer) cancelled = await cancelPaidSubscriptions(pool, stripe, disputeCharge.customer, disputeCharge.created, d.payment_intent);
+  } else if (event.type === "charge.refunded") {
+    const c = event.data.object as unknown as StripeCharge;
+    if (c.refunded && c.customer) cancelled = await cancelPaidSubscriptions(pool, stripe, c.customer, c.created, c.payment_intent);
   }
   const client = await pool.connect();
   try {
@@ -274,7 +298,7 @@ export async function applyEvent(
       let outcome: Awaited<ReturnType<typeof refundTopup>> | Awaited<ReturnType<typeof endSubscriptionAccess>> | "subscription_partial_refund" = await refundTopup(client, charge);
       if (outcome === "ignored" && charge.customer) {
         // Not a top-up: maybe a subscription payment. A full refund ends access; a partial one is a person's call (logged).
-        if (charge.refunded) outcome = await endSubscriptionAccess(client, stripe, charge.customer, charge.created, now);
+        if (charge.refunded) outcome = await endSubscriptionAccess(client, stripe, cancelled, charge.customer, charge.created, now);
         else log("warn", "stripe_partial_refund", { charge: charge.id });
       }
       await client.query("COMMIT");
@@ -287,7 +311,7 @@ export async function applyEvent(
       if (d.payment_intent && (await refundTopups(client, "payment_intent", d.payment_intent)) > 0) outcome = "topup_refunded";
       else if (d.charge) {
         const charge = disputeCharge;
-        if (charge?.customer) outcome = await endSubscriptionAccess(client, stripe, charge.customer, charge.created, now);
+        if (charge?.customer) outcome = await endSubscriptionAccess(client, stripe, cancelled, charge.customer, charge.created, now);
         else if (!stripe) log("error", "stripe_dispute_unresolved", { dispute: d.id, reason: "no Stripe client" });
       }
       log("warn", "stripe_dispute", { dispute: d.id, outcome });
@@ -359,7 +383,7 @@ export class StripeClient {
       method,
       headers: { Authorization: `Bearer ${this.key}`, ...(method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
       body: method === "POST" && form ? new URLSearchParams(form).toString() : undefined,
-      // A slow Stripe must not hold a database connection for ever (the cancel call runs inside a webhook transaction).
+      // A slow Stripe must not hold a database connection for ever (no call is made inside a webhook transaction).
       signal: AbortSignal.timeout(10_000),
     });
     const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string } } & T;
