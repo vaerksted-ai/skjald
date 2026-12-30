@@ -54,6 +54,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   private var noticeTimer: Timer?
   private var giveUpTimer: Timer?
   private static let pausedNoticeID = "recording-paused"
+  private static let endedEarlyNoticeID = "recording-ended-early"
   private var batteryAtStart = 0
 
   /// `session.json`: enough to rebuild a recording after a kill.
@@ -83,6 +84,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
   func start(consent: ConsentMeta? = nil) async throws {
     guard Self.freeBytes() > Self.minimumFreeBytes else { throw Failure.lowStorage }
+    EarlyEndNotice.clear()  // a new recording: the last one's notice has been seen
     let allowed = await withCheckedContinuation { continuation in
       AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
     }
@@ -322,7 +324,14 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       guard let self, self.waitingToResume else { return }
       let waited = Date().timeIntervalSince(self.waitingSince ?? Date())
       if InterruptionPolicy.shouldGiveUp(waitedSeconds: waited) {
-        Task { _ = try? await self.stop(); Transfer.shared.sendPending() }
+        Task {
+          // Saved as it is: the wearer is told on the wrist and, if they are not looking, by notification.
+          if let item = try? await self.stop() {
+            EarlyEndNotice.remember(seconds: item.durationSeconds)
+            Self.postEndedEarlyNotice(seconds: item.durationSeconds)
+          }
+          Transfer.shared.sendPending()
+        }
       }
     }
   }
@@ -354,6 +363,16 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     content.sound = .default
     let request = UNNotificationRequest(
       identifier: Self.pausedNoticeID, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
+    UNUserNotificationCenter.current().add(request)
+  }
+
+  private static func postEndedEarlyNotice(seconds: TimeInterval) {
+    let content = UNMutableNotificationContent()
+    content.title = EarlyEndNotice.title
+    content.body = EarlyEndNotice.saved(seconds: seconds) + "."
+    content.sound = .default
+    let request = UNNotificationRequest(
+      identifier: endedEarlyNoticeID, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
     UNUserNotificationCenter.current().add(request)
   }
 
@@ -449,6 +468,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       if file.id == activeID { continue }
       let kind = (try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.contains { $0.hasSuffix(".caf") } == true ? "CAF" : "m4a chunks"
       if let item = try? await finish(file) {
+        EarlyEndNotice.remember(seconds: item.durationSeconds)
         Experiment.setLastRecovery("\(kind): recovered \(timeString(item.durationSeconds))")
       } else {
         Experiment.setLastRecovery("\(kind): nothing readable")

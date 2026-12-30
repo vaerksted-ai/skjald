@@ -69,3 +69,25 @@ enum MarkHint {
 
   static func shouldShow(shownBefore: Bool, markCount: Int) -> Bool { !shownBefore && markCount == 0 }
 }
+
+/// What the wrist says when a recording ended without the person stopping it: the app was killed and the
+/// recording was queued at the next launch, or the wait after a call ran out. One plain line with the
+/// saved length, never anything from the audio. It stays until the person taps it away or starts
+/// another recording; the give-up also posts it as a notification.
+enum EarlyEndNotice {
+  /// Watch-local: the line waiting to be shown (UserDefaults key). Empty when there is none.
+  static let key = "notice.endedEarly"
+  static let title = "Recording ended early"
+
+  /// "42 min saved". Under a minute says so, rather than showing 0.
+  static func saved(seconds: TimeInterval) -> String {
+    let minutes = Int(seconds / 60)
+    return minutes < 1 ? "Under 1 min saved" : "\(minutes) min saved"
+  }
+
+  /// The line on the wrist: "Recording ended early. 42 min saved."
+  static func line(seconds: TimeInterval) -> String { "\(title). \(saved(seconds: seconds))." }
+
+  static func remember(seconds: TimeInterval) { UserDefaults.standard.set(line(seconds: seconds), forKey: key) }
+  static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+}
