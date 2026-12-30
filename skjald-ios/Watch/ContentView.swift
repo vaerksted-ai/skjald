@@ -55,7 +55,6 @@ struct IdleView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 10) {
-        Text("Skjald").scaledFont(20, weight: .bold)
         if transfer.context.rules.gated {
           Text(transfer.context.strict ? "Everyone must agree before it records." : "Announce before recording is on.")
             .scaledFont(12).foregroundStyle(Palette.dim).multilineTextAlignment(.center)
@@ -87,7 +86,6 @@ struct ConsentView: View {
   @ObservedObject var flow: RecordFlow
 
   private struct Copy {
-    var tag: String
     var title: String
     var body: String
     var go: String
@@ -97,12 +95,12 @@ struct ConsentView: View {
   private var copy: Copy {
     switch flow.step {
     case .announce, .none:
-      return Copy(tag: "ANNOUNCE", title: "Tell the room", body: "\u{201C}\(transfer.context.announceLine)\u{201D}", go: "Said it, start")
+      return Copy(title: "Tell the room", body: "\u{201C}\(transfer.context.announceLine)\u{201D}", go: "Said it, start")
     case .strict:
-      return Copy(tag: "STRICT RULES", title: "Everyone must agree", body: "Participants confirm on your iPhone first.", go: "Ask on iPhone")
+      return Copy(title: "Everyone must agree", body: "Participants confirm on your iPhone first.", go: "Ask on iPhone")
     case .waiting(let agreed, let total):
       let ready = flow.step.canStart
-      return Copy(tag: "WAITING", title: "\(agreed) of \(total) agreed", body: "Asking on your iPhone.", go: ready ? "Start recording" : "Waiting\u{2026}", enabled: ready)
+      return Copy(title: "\(agreed) of \(total) agreed", body: "Asking on your iPhone.", go: ready ? "Start recording" : "Waiting\u{2026}", enabled: ready)
     }
   }
 
@@ -110,7 +108,6 @@ struct ConsentView: View {
     let copy = copy
     FitOrScroll {
       VStack(alignment: .leading, spacing: 4) {
-        Text(copy.tag).scaledFont(12, design: .monospaced).tracking(0.7).foregroundStyle(Palette.amber)
         Text(copy.title).scaledFont(20, weight: .bold).tracking(-0.4)
         Text(copy.body).scaledFont(12).foregroundStyle(Palette.body).fixedSize(horizontal: false, vertical: true)
         if let failure = flow.failure { Text(failure).scaledFont(12).foregroundStyle(Palette.pink) }
@@ -151,8 +148,6 @@ struct RecordingView: View {
   @State private var holdStart: Date?
   /// The hold completed and Stop fired, so letting go is not a tap.
   @State private var holdFired = false
-  @State private var showHoldHint = false
-  @State private var hideHint: DispatchWorkItem?
 
   var body: some View {
     FitOrScroll {
@@ -184,7 +179,7 @@ struct RecordingView: View {
           .accessibilityLabel("Recording is paused. Continue recording")
         } else {
           Text(statusLine).scaledFont(12, design: .monospaced)
-            .foregroundStyle(showHoldHint || recorder.paused ? Palette.pink : Palette.dim)
+            .foregroundStyle(recorder.paused ? Palette.pink : Palette.dim)
             .frame(maxWidth: .infinity, minHeight: 14)
         }
         Spacer(minLength: 2)
@@ -200,18 +195,17 @@ struct RecordingView: View {
     }
   }
 
-  /// One slot under the wave: the Stop hint while it shows, else the pause, the first-time mark
-  /// hint, else the reassurance.
+  /// One slot under the wave: the pause, the first-time mark hint, else the reassurance.
   private var statusLine: String {
-    if showHoldHint { return "Hold to stop" }
     if recorder.paused { return "Paused" }
     if MarkHint.shouldShow(shownBefore: markHintShown, markCount: recorder.markCount) { return "Tap the wave to mark" }
     return "Saved on watch"
   }
 
   /// Press and hold (`HoldToStop`): the glass pill fills left to right with the deep sunset gradient
-  /// (the bright one is too light for the white Stop label) and stops when full. A tap shows
-  /// "Hold to stop". Assistive technologies activate it like a button: a plain stop, no hold.
+  /// (the bright one is too light for the white label) and stops when full. The label says "Hold to
+  /// stop", so a tap that lets go early needs no hint of its own. Assistive technologies activate it
+  /// like a button: a plain stop, no hold.
   private var stopPill: some View {
     TimelineView(.animation(paused: holdStart == nil)) { context in
       let held = holdStart.map { context.date.timeIntervalSince($0) } ?? 0
@@ -225,7 +219,7 @@ struct RecordingView: View {
         }
         HStack(spacing: 8) {
           RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 12, height: 12)
-          Text("Stop").scaledFont(15, weight: .bold)
+          Text("Hold to stop").scaledFont(13, weight: .bold).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, minHeight: 44)
       }
@@ -239,12 +233,9 @@ struct RecordingView: View {
     } onPressingChanged: { pressing in
       if pressing {
         holdFired = false
-        showHoldHint = false
         holdStart = Date()
       } else {
-        let held = holdStart.map { Date().timeIntervalSince($0) } ?? 0
         holdStart = nil
-        if !holdFired, HoldToStop.release(heldFor: held) == .hint { showHint() }
       }
     }
     .accessibilityElement(children: .ignore)
@@ -277,14 +268,6 @@ struct RecordingView: View {
     markHintShown = true  // the hint is for the first recording; it has had its go
     WKInterfaceDevice.current().play(.click)
     Task { _ = try? await recorder.stop(); Transfer.shared.sendPending() }
-  }
-
-  private func showHint() {
-    hideHint?.cancel()
-    showHoldHint = true
-    let work = DispatchWorkItem { showHoldHint = false }
-    hideHint = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + HoldToStop.hintSeconds, execute: work)
   }
 
   static func clock() -> String {
