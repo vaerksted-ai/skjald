@@ -11,31 +11,6 @@ struct ContentView: View {
   @AppStorage(EarlyEndNotice.key) private var earlyEnd = ""
 
   var body: some View {
-    VStack(spacing: 0) {
-      if !earlyEnd.isEmpty, !recorder.isRecording {
-        Button { earlyEnd = "" } label: {
-          Text(earlyEnd).scaledFont(12, weight: .semibold).foregroundStyle(Palette.amber)
-            .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 6).padding(.vertical, 4)
-        }
-        .buttonStyle(.plain)
-      }
-      screen
-    }
-    .background(Color.black)
-    .onChange(of: launcher.requests) { _ in startIfRequested() }
-    .onChange(of: scenePhase) { phase in
-      if phase == .active {
-        startIfRequested()
-        // Back in front after a call took the microphone: pick the recording up again. A pause the
-        // person asked for is not touched (`PauseRules.resumesOnActivate`).
-        recorder.resumeIfWaiting()
-      }
-    }
-    .onAppear { startIfRequested() }
-    .onChange(of: transfer.consentProgress) { flow.apply($0) }
-  }
-
-  @ViewBuilder private var screen: some View {
     Group {
       if recorder.isRecording {
         RecordingView()
@@ -51,6 +26,27 @@ struct ContentView: View {
         }
       }
     }
+    .background(Color.black)
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if !earlyEnd.isEmpty, !recorder.isRecording {
+        Button { earlyEnd = "" } label: {
+          Text(earlyEnd).scaledFont(12, weight: .semibold).foregroundStyle(Palette.amber)
+            .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 6).padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .onChange(of: launcher.requests) { _ in startIfRequested() }
+    .onChange(of: scenePhase) { phase in
+      if phase == .active {
+        startIfRequested()
+        // Back in front after a call took the microphone: pick the recording up again. A pause the
+        // person asked for is not touched (`PauseRules.resumesOnActivate`).
+        recorder.resumeIfWaiting()
+      }
+    }
+    .onAppear { startIfRequested() }
+    .onChange(of: transfer.consentProgress) { flow.apply($0) }
   }
 
   private func startIfRequested() {
