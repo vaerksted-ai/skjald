@@ -29,14 +29,11 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 .buy .plan{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border:.5px solid var(--line);border-radius:16px;padding:16px 18px}
 .buy .plan b{font-family:'Schibsted Grotesk',sans-serif;font-size:20px;color:var(--fg)}
 .buy .plan span{font-family:'Source Serif 4',Georgia,serif;color:var(--soft)}
-.buy .topup input{width:84px;min-height:40px;padding:6px 10px;font-size:16px;margin:0 8px 0 0}
-.buy .topup button{min-height:40px;padding:8px 18px}
 .buy h2{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:32px 0 12px;font-weight:500}
 .buy .bar{height:8px;border-radius:999px;background:rgba(243,238,246,.1);overflow:hidden;margin:10px 0 0;min-width:220px}
 .buy .bar i{display:block;height:100%;background:var(--pink,#ff7aa8);width:0}
 .buy .danger{border-color:var(--pink,#ff7aa8)}
 .buy [hidden]{display:none}
-.buy .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .buy #err{color:var(--pink,#ff7aa8)}
 </style>
 <h1>Your Skjald account</h1>
@@ -57,8 +54,6 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <h2>Plan</h2>
 <div class="plans"><div class="plan"><div><b id="plan-name"></b><br><span id="plan-detail"></span><div class="bar" id="bar" hidden><i id="bar-i"></i></div></div><div id="plan-actions"></div></div></div>
 <div id="buy-sec" hidden><h2>Choose a plan</h2><div class="plans" id="plan-list"></div></div>
-<div id="topup" hidden><h2>Extra hours</h2><div class="plans"><div class="plan topup"><div><b>Extra hours</b><br><span id="topup-price"></span></div>
-<div><label for="topup-hours" class="sr">Hours</label><input id="topup-hours" type="number" min="10" max="40" step="10" value="10" inputmode="numeric"><button type="button" id="topup-buy">Pay by card</button></div></div></div></div>
 <p id="vat">Prices include VAT. The processing on your device is free and has no limit. Cloud is only for meetings you choose to send.</p>
 <h2>Account</h2>
 <div class="plans"><div class="plan"><div><b>Sign out</b><br><span>On this browser only. The app stays signed in.</span></div><button type="button" id="signout">Sign out</button></div></div>
@@ -149,11 +144,10 @@ function render(){
     m.addEventListener("click",function(){portal(m)});actions.appendChild(m);
   }
   $("app").hidden=false;
-  $("buy-sec").hidden=true;$("topup").hidden=true;
+  $("buy-sec").hidden=true;
   call("/v1/billing/prices").then(function(r){
     if(!r.ok||!r.body||!r.body.prices)return;
     if(!active()&&!me.organization)showPlans(r.body.prices);
-    if(active()&&r.body.topup)showTopup(r.body.topup);
   }).catch(function(){});
 }
 function showPlans(prices){
@@ -172,10 +166,6 @@ function showPlans(prices){
   });
   $("buy-sec").hidden=!list.children.length;
 }
-function showTopup(t){
-  $("topup-price").textContent=money(t.amount,t.currency,2)+" an extra hour, sold in packs of 10 hours ("+money(t.amount*10,t.currency,2)+"), kept until you use it";
-  $("topup").hidden=false;
-}
 function go(path,body,btn){
   say("");btn.disabled=true;
   call(path,{method:"POST",body:body}).then(function(r){
@@ -185,11 +175,6 @@ function go(path,body,btn){
   }).catch(function(){btn.disabled=false;say(NET)});
 }
 function portal(btn){go("/v1/billing/portal",undefined,btn)}
-$("topup-buy").addEventListener("click",function(){
-  var h=parseInt($("topup-hours").value,10);
-  if(!(h>=10&&h<=40&&h%10===0)){say("Choose 10, 20, 30 or 40 hours.");return}
-  go("/v1/billing/topup",{hours:h},this);
-});
 $("signout").addEventListener("click",function(){
   var b=this;b.disabled=true;
   call("/v1/auth/logout",{method:"POST"}).catch(function(){}).then(function(){b.disabled=false;signedOut("You are signed out.")});
