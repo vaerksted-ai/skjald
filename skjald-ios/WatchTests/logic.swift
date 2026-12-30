@@ -106,6 +106,18 @@ struct Main {
     check(!MarkHint.shouldShow(shownBefore: false, markCount: 1), "gone after the first mark")
     check(!MarkHint.shouldShow(shownBefore: true, markCount: 0), "shown once, not again")
 
+    // A recording that ended early says so, with the saved length.
+    check(EarlyEndNotice.line(seconds: 42 * 60) == "Recording ended early. 42 min saved.", "recovered recording, 42 minutes")
+    check(EarlyEndNotice.line(seconds: 42 * 60 + 59) == "Recording ended early. 42 min saved.", "whole minutes, rounded down")
+    check(EarlyEndNotice.line(seconds: 3 * 60 * 60) == "Recording ended early. 180 min saved.", "a long recording stays in minutes")
+    check(EarlyEndNotice.line(seconds: 20) == "Recording ended early. Under 1 min saved.", "under a minute is not shown as 0")
+    check(EarlyEndNotice.saved(seconds: 600) == "10 min saved", "the give-up notification body")
+    check(EarlyEndNotice.title == "Recording ended early", "the give-up notification title")
+    EarlyEndNotice.remember(seconds: 120)
+    check(UserDefaults.standard.string(forKey: EarlyEndNotice.key) == "Recording ended early. 2 min saved.", "remembered for the next open")
+    EarlyEndNotice.clear()
+    check(UserDefaults.standard.string(forKey: EarlyEndNotice.key) == nil, "cleared once dismissed")
+
     print(failures == 0 ? "watch logic: all checks passed" : "watch logic: \(failures) failed")
     exit(failures == 0 ? 0 : 1)
   }

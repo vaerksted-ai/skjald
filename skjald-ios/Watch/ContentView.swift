@@ -7,6 +7,8 @@ struct ContentView: View {
   @StateObject private var flow = RecordFlow()
   @ObservedObject private var launcher = Launcher.shared
   @Environment(\.scenePhase) private var scenePhase
+  /// "Recording ended early. 42 min saved." until tapped away or the next recording starts.
+  @AppStorage(EarlyEndNotice.key) private var earlyEnd = ""
 
   var body: some View {
     Group {
@@ -25,6 +27,15 @@ struct ContentView: View {
       }
     }
     .background(Color.black)
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if !earlyEnd.isEmpty, !recorder.isRecording {
+        Button { earlyEnd = "" } label: {
+          Text(earlyEnd).scaledFont(12, weight: .semibold).foregroundStyle(Palette.amber)
+            .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 6).padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+      }
+    }
     .onChange(of: launcher.requests) { _ in startIfRequested() }
     .onChange(of: scenePhase) { phase in
       if phase == .active {
