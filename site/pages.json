@@ -314,6 +314,21 @@
       "lastmod": "2026-12-16"
     },
     {
+      "path": "/account",
+      "lang": "en",
+      "type": "thanks",
+      "source": "static",
+      "title": "Your Skjald account",
+      "description": "Sign in to see your Cloud plan, pay by card, manage billing or delete your account. Not indexed.",
+      "target_term": "none",
+      "status": "live",
+      "native_review": "",
+      "claims_checked": false,
+      "related": [],
+      "featured": false,
+      "lastmod": "2026-12-29"
+    },
+    {
       "path": "/thanks",
       "lang": "en",
       "type": "thanks",

@@ -1,0 +1,203 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your Skjald account</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0E0D1C">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/seo.css"><meta name="page-type" content="other">
+<script>
+!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+posthog.init('phc_tfrEvZMAfNvPzmof6dHMndPEDuLe4wNdPDBTUJA66Zww',{api_host:'https://eu.i.posthog.com',persistence:'memory',person_profiles:'identified_only',autocapture:false,capture_heatmaps:false,capture_dead_clicks:false,capture_exceptions:false,disable_session_recording:true,enable_recording_console_log:false,defaults:'2025-05-24',before_send:function(e){if(e&&e.properties){var m=document.querySelector('meta[name="page-type"]');e.properties.page_type=m?m.content:'other';e.properties.language=(document.documentElement.lang||'en').split('-')[0]}return e}});
+(function(){try{var q=new URLSearchParams(location.search),s=(q.get('utm_source')||'').toLowerCase(),c=(q.get('utm_content')||'').toLowerCase(),pt='',ct=null;if(s==='linkedin'){if(/^(s1|s2|m1)$/.test(c))ct='jan27-li-'+c}else if(/^(community|directory|newsletter|partner|own)$/.test(s))ct='jan27-'+s;if(!ct)return;document.addEventListener('DOMContentLoaded',function(){var l=document.querySelectorAll('a[href^="https://apps.apple.com/"]');for(var i=0;i<l.length;i++){try{var u=new URL(l[i].href);u.searchParams.set('ct',ct);if(pt)u.searchParams.set('pt',pt);l[i].href=u.toString()}catch(e){}}})}catch(e){}})();
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-cta]');if(a)posthog.capture('cta_click',{cta:a.getAttribute('data-cta'),cta_text:(a.textContent||'').trim().slice(0,80),cta_href:a.getAttribute('href'),page_path:location.pathname},{send_instantly:true})});
+</script>
+</head><body>
+<div class="page">
+<div class="glow"></div>
+<div class="wrap">
+<header class="nav">
+<a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:10.5px"></i><i style="height:17.8px"></i><i style="height:10.5px"></i></span><b>Skjald</b></a>
+<div class="nav-r"><div class="pills"><a href="/account" hreflang="en" lang="en" aria-current="page">EN</a><a href="/da/" hreflang="da" lang="da">DA</a><a href="/sv/" hreflang="sv" lang="sv">SV</a></div><a class="pill-btn" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492">Get Skjald</a></div>
+</header>
+<main class="doc col buy">
+<style>
+.buy form{display:grid;gap:12px;max-width:420px;margin:0 0 16px}
+.buy label{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.buy input{font:inherit;font-size:18px;color:var(--fg);background:rgba(243,238,246,.06);border:.5px solid var(--line);border-radius:12px;padding:12px 14px;min-height:48px}
+.buy button{font:inherit;font-size:16px;font-weight:500;color:var(--fg);cursor:pointer;border:.5px solid var(--line);background:rgba(243,238,246,.08);border-radius:999px;padding:12px 22px;min-height:48px;justify-self:start}
+.buy button:hover{background:rgba(243,238,246,.14)}
+.buy button[disabled]{opacity:.6;cursor:default}
+.buy .plans{display:grid;gap:12px;margin:0 0 16px}
+.buy .plan{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border:.5px solid var(--line);border-radius:16px;padding:16px 18px}
+.buy .plan b{font-family:'Schibsted Grotesk',sans-serif;font-size:20px;color:var(--fg)}
+.buy .plan span{font-family:'Source Serif 4',Georgia,serif;color:var(--soft)}
+.buy h2{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:32px 0 12px;font-weight:500}
+.buy .bar{height:8px;border-radius:999px;background:rgba(243,238,246,.1);overflow:hidden;margin:10px 0 0;min-width:220px}
+.buy .bar i{display:block;height:100%;background:var(--pink,#ff7aa8);width:0}
+.buy .danger{border-color:var(--pink,#ff7aa8)}
+.buy [hidden]{display:none}
+.buy #err{color:var(--pink,#ff7aa8)}
+</style>
+<h1>Your Skjald account</h1>
+<p id="lede">Sign in with the email you use in the app. We send you a code. There is no password.</p>
+<p id="err" role="alert" aria-live="polite"></p>
+<form id="f-email" novalidate>
+<label for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="email" inputmode="email" required>
+<button type="submit">Send me a code</button>
+</form>
+<form id="f-code" hidden novalidate>
+<label for="code">Code from your email</label>
+<input id="code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+<button type="submit">Sign in</button>
+</form>
+<div id="app" hidden>
+<p id="who"></p>
+<h2>Plan</h2>
+<div class="plans"><div class="plan"><div><b id="plan-name"></b><br><span id="plan-detail"></span><div class="bar" id="bar" hidden><i id="bar-i"></i></div></div><div id="plan-actions"></div></div></div>
+<div id="buy-sec" hidden><h2>Choose a plan</h2><div class="plans" id="plan-list"></div></div>
+<p id="vat">Prices include VAT. The processing on your device is free and has no limit. Cloud is only for meetings you choose to send.</p>
+<h2>Account</h2>
+<div class="plans"><div class="plan"><div><b>Sign out</b><br><span>On this browser only. The app stays signed in.</span></div><button type="button" id="signout">Sign out</button></div></div>
+<h2>Delete account</h2>
+<div class="plans"><div class="plan danger"><div><b>Delete my account</b><br><span>Removes your account, plan record and usage history from our service. Meetings on your devices are not touched. A card subscription is stopped first. An App Store subscription is not cancelled by this: cancel it in Settings on your iPhone. If you used Sign in with Apple, you can also remove Skjald in Settings, your name, Sign in with Apple.</span></div>
+<button type="button" id="del-open">Delete&hellip;</button></div></div>
+<form id="f-del" hidden novalidate><label for="del-phrase">Type delete account to confirm</label><input id="del-phrase" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="submit" id="del-go">Delete my account for good</button></form>
+</div>
+<p>Questions about a payment or your data? <a href="support.html">Support</a>.</p>
+<script>
+(function(){
+var API="https://cloud.skjald.app",KEY="skjald.web.session",WORDS_PER_HOUR=9000;
+var $=function(id){return document.getElementById(id)};
+var err=$("err"),email="",token="",me=null;
+var PLANS=[["cloud39","Cloud 39","6 hours of processing a month"],["cloud79","Cloud 79","14 hours of processing a month"],["cloudunlimited","Cloud Unlimited","unlimited processing under fair use, up to 60 hours a month"]];
+function say(m){err.textContent=m||""}
+function call(path,opts){
+  opts=opts||{};
+  var h={"Content-Type":"application/json"};
+  if(token)h.Authorization="Bearer "+token;
+  return fetch(API+path,{method:opts.method||"GET",headers:h,body:opts.body?JSON.stringify(opts.body):undefined}).then(function(r){
+    if(r.status===202||r.status===204)return {ok:true,status:r.status,body:null};
+    return r.json().catch(function(){return {}}).then(function(b){return {ok:r.ok,status:r.status,body:b}});
+  });
+}
+function fail(r,fallback){say((r&&r.body&&r.body.error)||fallback)}
+var NET="Could not reach the service. Try again in a moment.";
+function busy(form,on){var b=form.querySelector("button");b.disabled=on}
+function hours(words){var h=words/WORDS_PER_HOUR;return (h<10?Math.round(h*10)/10:Math.round(h))+" h"}
+function date(iso){try{return new Date(iso).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}catch(x){return iso}}
+function money(minor,cur,frac){try{return new Intl.NumberFormat("en-DK",{style:"currency",currency:cur.toUpperCase(),minimumFractionDigits:0,maximumFractionDigits:frac}).format(minor/100)}catch(x){return (minor/100)+" "+cur.toUpperCase()}}
+function store(){try{sessionStorage.setItem(KEY,JSON.stringify({token:token,email:email}))}catch(x){}}
+function forget(){token="";me=null;try{sessionStorage.removeItem(KEY)}catch(x){}}
+function signedOut(msg){
+  forget();$("app").hidden=true;$("f-code").hidden=true;$("f-email").hidden=false;
+  $("lede").textContent="Sign in with the email you use in the app. We send you a code. There is no password.";
+  say(msg||"");
+}
+$("f-email").addEventListener("submit",function(e){
+  e.preventDefault();say("");
+  email=$("email").value.trim();
+  if(!email){say("Enter your email address.");return}
+  var f=e.target;busy(f,true);
+  call("/v1/auth/email/start",{method:"POST",body:{email:email}}).then(function(r){
+    busy(f,false);
+    if(!r.ok)return fail(r,"Could not send the code. Try again in a moment.");
+    f.hidden=true;$("f-code").hidden=false;$("code").focus();
+    $("lede").textContent="We sent a 6 digit code to "+email+".";
+  }).catch(function(){busy(f,false);say(NET)});
+});
+$("f-code").addEventListener("submit",function(e){
+  e.preventDefault();say("");
+  var f=e.target;busy(f,true);
+  call("/v1/auth/email/verify",{method:"POST",body:{email:email,code:$("code").value.trim(),platform:"linux",appVersion:"web"}}).then(function(r){
+    busy(f,false);
+    if(!r.ok)return fail(r,"That code is wrong or has expired.");
+    token=r.body.token;store();f.hidden=true;load();
+  }).catch(function(){busy(f,false);say(NET)});
+});
+function load(){
+  call("/v1/me").then(function(r){
+    if(r.status===401)return signedOut("You were signed out. Sign in again.");
+    if(!r.ok)return fail(r,"Could not load your account. Try again in a moment.");
+    me=r.body;if(me.account&&me.account.email)email=me.account.email;
+    render();
+  }).catch(function(){say(NET)});
+}
+function active(){var s=me&&me.subscription;return !!s&&(s.status==="active"||s.status==="grace")}
+function render(){
+  $("lede").textContent="Plan, payment and account.";
+  $("who").textContent="Signed in as "+(email||"your account")+".";
+  var u=me.usage||{},sub=me.subscription,name,detail=[];
+  var actions=$("plan-actions");actions.textContent="";
+  if(me.organization){name="Team plan";detail.push("Paid by "+me.organization.name+".")}
+  else if(active()){name=me.tier?me.tier.name:"Cloud";
+    if(sub.expiresAt)detail.push((sub.willRenew?"Renews ":"Ends ")+date(sub.expiresAt)+".");
+    if(sub.source==="apple")detail.push("Billed by the App Store. Manage it in Settings on your iPhone.");
+  }else if(me.trial&&me.trial.wordsLeft>0){name="Free trial";detail.push(hours(me.trial.wordsLeft)+" of Cloud processing left, used once.")}
+  else{name="No Cloud plan";detail.push("Processing on your device is free. Choose a plan below to use Cloud.")}
+  if(u.limitWords){detail.push(hours(u.words)+" of "+hours(u.limitWords)+" used"+(u.periodEnd?" until "+date(u.periodEnd):"")+".")}
+  else if(active()&&me.tier&&me.tier.id==="cloudunlimited"){detail.push(hours(u.words||0)+" used this period.")}
+  if(u.topupWords>0)detail.push(hours(u.topupWords)+" of extra hours left.");
+  $("plan-name").textContent=name;$("plan-detail").textContent=detail.join(" ");
+  var bar=$("bar");
+  if(u.limitWords){bar.hidden=false;$("bar-i").style.width=Math.min(100,Math.round(100*(u.words||0)/u.limitWords))+"%"}else bar.hidden=true;
+  if(active()&&sub.source!=="apple"){
+    var m=document.createElement("button");m.type="button";m.textContent="Manage billing";
+    m.addEventListener("click",function(){portal(m)});actions.appendChild(m);
+  }
+  $("app").hidden=false;
+  $("buy-sec").hidden=true;
+  call("/v1/billing/prices").then(function(r){
+    if(!r.ok||!r.body||!r.body.prices)return;
+    if(!active()&&!me.organization)showPlans(r.body.prices);
+  }).catch(function(){});
+}
+function showPlans(prices){
+  var list=$("plan-list");list.textContent="";
+  PLANS.forEach(function(pl){
+    var p=prices.filter(function(x){return x.tier===pl[0]})[0];
+    if(!p)return;
+    var row=document.createElement("div");row.className="plan";
+    var left=document.createElement("div");
+    var b=document.createElement("b");b.textContent=pl[1];
+    var sp=document.createElement("span");sp.textContent=money(p.amount,p.currency,0)+" a month, "+pl[2];
+    left.appendChild(b);left.appendChild(document.createElement("br"));left.appendChild(sp);
+    var btn=document.createElement("button");btn.type="button";btn.textContent="Pay by card";
+    btn.addEventListener("click",function(){go("/v1/billing/checkout",{tier:pl[0]},btn)});
+    row.appendChild(left);row.appendChild(btn);list.appendChild(row);
+  });
+  $("buy-sec").hidden=!list.children.length;
+}
+function go(path,body,btn){
+  say("");btn.disabled=true;
+  call(path,{method:"POST",body:body}).then(function(r){
+    if(r.status===401)return signedOut("You were signed out. Sign in again.");
+    if(!r.ok||!r.body||!r.body.url){btn.disabled=false;return fail(r,"Could not start that. Try again in a moment.")}
+    window.location.href=r.body.url;
+  }).catch(function(){btn.disabled=false;say(NET)});
+}
+function portal(btn){go("/v1/billing/portal",undefined,btn)}
+$("signout").addEventListener("click",function(){
+  var b=this;b.disabled=true;
+  call("/v1/auth/logout",{method:"POST"}).catch(function(){}).then(function(){b.disabled=false;signedOut("You are signed out.")});
+});
+$("del-open").addEventListener("click",function(){$("f-del").hidden=false;$("del-phrase").focus()});
+$("f-del").addEventListener("submit",function(e){
+  e.preventDefault();say("");
+  if($("del-phrase").value.trim().toLowerCase()!=="delete account"){say("Type delete account to confirm.");return}
+  var f=e.target;busy(f,true);
+  call("/v1/accounts/me",{method:"DELETE"}).then(function(r){
+    busy(f,false);
+    if(!r.ok)return fail(r,"Could not delete the account. Nothing was deleted. Try again in a moment.");
+    signedOut("");$("del-phrase").value="";f.hidden=true;
+    $("lede").textContent="Your account is deleted. Remember to cancel any App Store subscription in Settings on your iPhone.";
+  }).catch(function(){busy(f,false);say(NET)});
+});
+try{var s=JSON.parse(sessionStorage.getItem(KEY)||"null");if(s&&s.token){token=s.token;email=s.email||"";$("f-email").hidden=true;load()}}catch(x){}
+})();
+</script>
+</main>
+<footer>
+<span>Skjald · a Værksted product</span>
+<div class="f-r"><nav aria-label="Footer"><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="/changelog">Release log</a><a href="/privacy">Privacy</a><a href="/support">Support</a><a href="https://vaerksted.ai">vaerksted.ai</a></nav><nav aria-label="Language"><a href="/account" lang="en" hreflang="en" aria-current="page">English</a><a href="/da/" lang="da" hreflang="da">Dansk</a><a href="/sv/" lang="sv" hreflang="sv">Svenska</a></nav></div>
+</footer>
+</div>
+</div></body></html>
