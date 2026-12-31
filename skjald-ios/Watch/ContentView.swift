@@ -67,11 +67,11 @@ struct IdleView: View {
     ScrollView {
       VStack(spacing: 10) {
         if transfer.context.rules.gated {
-          Text(transfer.context.strict ? "Everyone must agree before it records." : "Announce before recording is on.")
+          Text(WatchCopy.t(transfer.context.strict ? "Everyone must agree before it records." : "Announce before recording is on."))
             .scaledFont(12).foregroundStyle(Palette.dim).multilineTextAlignment(.center)
         }
         Button { flow.begin(recorder: recorder, transfer: transfer) } label: {
-          Text("Record").scaledFont(15, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
+          Text(WatchCopy.t("Record")).scaledFont(15, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
         if let failure = flow.failure { Text(failure).font(.footnote).foregroundStyle(Palette.pink) }
@@ -106,12 +106,12 @@ struct ConsentView: View {
   private var copy: Copy {
     switch flow.step {
     case .announce, .none:
-      return Copy(title: "Tell the room", body: "\u{201C}\(transfer.context.announceLine)\u{201D}", go: "Said it, start")
+      return Copy(title: WatchCopy.t("Tell the room"), body: "\u{201C}\(transfer.context.announceLine)\u{201D}", go: WatchCopy.t("Said it, start"))
     case .strict:
-      return Copy(title: "Everyone must agree", body: "Participants confirm on your iPhone first.", go: "Ask on iPhone")
+      return Copy(title: WatchCopy.t("Everyone must agree"), body: WatchCopy.t("Participants confirm on your iPhone first."), go: WatchCopy.t("Ask on iPhone"))
     case .waiting(let agreed, let total):
       let ready = flow.step.canStart
-      return Copy(title: "\(agreed) of \(total) agreed", body: "Asking on your iPhone.", go: ready ? "Start recording" : "Waiting\u{2026}", enabled: ready)
+      return Copy(title: WatchCopy.agreed(agreed, of: total), body: WatchCopy.t("Asking on your iPhone."), go: ready ? WatchCopy.t("Start recording") : WatchCopy.t("Waiting\u{2026}"), enabled: ready)
     }
   }
 
@@ -131,7 +131,7 @@ struct ConsentView: View {
         .disabled(!copy.enabled)
         // Stays under every step: on the waiting step it also withdraws the request on the phone.
         Button { flow.cancel(transfer: transfer) } label: {
-          Text("Cancel").scaledFont(13, weight: .semibold).frame(maxWidth: .infinity, minHeight: 34)
+          Text(WatchCopy.t("Cancel")).scaledFont(13, weight: .semibold).frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.plain).foregroundStyle(.white).background(Palette.key).clipShape(Capsule())
       }
@@ -166,10 +166,10 @@ struct RecordingView: View {
         HStack {
           HStack(spacing: 5) {
             Circle().fill(Palette.pink).frame(width: 7, height: 7).opacity(recorder.paused || blink ? 1 : 0.25)
-            Text(recorder.paused ? "PAUSED" : "REC").scaledFont(12, design: .monospaced).foregroundStyle(Palette.pink)
+            Text(WatchCopy.t(recorder.paused ? "PAUSED" : "REC")).scaledFont(12, design: .monospaced).foregroundStyle(Palette.pink)
           }
           Spacer()
-          Text(recorder.markCount == 0 ? Self.clock() : "\(recorder.markCount) \(recorder.markCount == 1 ? "mark" : "marks")")
+          Text(recorder.markCount == 0 ? Self.clock() : WatchCopy.marks(recorder.markCount))
             .scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim)
         }
         // A graphic: fixed size, like the phone's timer.
@@ -180,14 +180,14 @@ struct RecordingView: View {
         }
         .buttonStyle(.plain)
         .disabled(recorder.paused)
-        .accessibilityLabel("Mark this moment")
+        .accessibilityLabel(WatchCopy.t("Mark this moment"))
         if recorder.waitingToResume {
           Button { recorder.resumeIfWaiting() } label: {
-            Text("Paused. Tap to continue").scaledFont(13, weight: .semibold).frame(maxWidth: .infinity, minHeight: 36)
+            Text(WatchCopy.t("Paused. Tap to continue")).scaledFont(13, weight: .semibold).frame(maxWidth: .infinity, minHeight: 36)
           }
           .buttonStyle(.plain).foregroundStyle(Palette.pink)
           .background(Capsule().stroke(Palette.pink, lineWidth: 1))
-          .accessibilityLabel("Recording is paused. Continue recording")
+          .accessibilityLabel(WatchCopy.t("Recording is paused. Continue recording"))
         } else {
           Text(statusLine).scaledFont(12, design: .monospaced)
             .foregroundStyle(recorder.paused ? Palette.pink : Palette.dim)
@@ -208,9 +208,9 @@ struct RecordingView: View {
 
   /// One slot under the wave: the pause, the first-time mark hint, else the reassurance.
   private var statusLine: String {
-    if recorder.paused { return "Paused" }
-    if MarkHint.shouldShow(shownBefore: markHintShown, markCount: recorder.markCount) { return "Tap the wave to mark" }
-    return "Saved on watch"
+    if recorder.paused { return WatchCopy.t("Paused") }
+    if MarkHint.shouldShow(shownBefore: markHintShown, markCount: recorder.markCount) { return WatchCopy.t("Tap the wave to mark") }
+    return WatchCopy.t("Saved on watch")
   }
 
   /// Press and hold (`HoldToStop`): the glass pill fills left to right with the deep sunset gradient
@@ -230,7 +230,7 @@ struct RecordingView: View {
         }
         HStack(spacing: 8) {
           RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 12, height: 12)
-          Text("Hold to stop").scaledFont(13, weight: .bold).lineLimit(1).minimumScaleFactor(0.8)
+          Text(WatchCopy.t("Hold to stop")).scaledFont(13, weight: .bold).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, minHeight: 44)
       }
@@ -250,7 +250,7 @@ struct RecordingView: View {
       }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Stop recording")
+    .accessibilityLabel(WatchCopy.t("Stop recording"))
     .accessibilityAddTraits(.isButton)
     .accessibilityAction { stopNow() }
   }
@@ -266,7 +266,7 @@ struct RecordingView: View {
     .background(Palette.glass).clipShape(Circle())
     .overlay(Circle().stroke(Palette.hairline, lineWidth: 0.5))
     .disabled(recorder.waitingToResume)
-    .accessibilityLabel(recorder.paused ? "Resume recording" : "Pause recording")
+    .accessibilityLabel(WatchCopy.t(recorder.paused ? "Resume recording" : "Pause recording"))
   }
 
   private func mark() {
@@ -290,7 +290,7 @@ struct RecordingView: View {
   static func spokenTime(_ seconds: TimeInterval) -> String {
     let total = Int(max(0, seconds))
     let m = total / 60, s = total % 60
-    return "\(m) \(m == 1 ? "minute" : "minutes") \(s) \(s == 1 ? "second" : "seconds")"
+    return WatchCopy.spokenTime(minutes: m, seconds: s)
   }
 }
 
@@ -338,7 +338,7 @@ struct QueueRecordButton: View {
   var body: some View {
     VStack(spacing: 4) {
       Button { flow.begin(recorder: recorder, transfer: transfer) } label: {
-        Text("Record").scaledFont(14, weight: .bold).frame(maxWidth: .infinity, minHeight: 36)
+        Text(WatchCopy.t("Record")).scaledFont(14, weight: .bold).frame(maxWidth: .infinity, minHeight: 36)
       }
       .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
       if let failure = flow.failure { Text(failure).scaledFont(12).foregroundStyle(Palette.pink) }
@@ -356,17 +356,17 @@ struct WaitingView: View {
   var body: some View {
     FitOrScroll {
       VStack(alignment: .leading, spacing: 6) {
-        Text("Saved on watch").scaledFont(20, weight: .bold).tracking(-0.4)
+        Text(WatchCopy.t("Saved on watch")).scaledFont(20, weight: .bold).tracking(-0.4)
         Text(item.meta).scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim)
         HStack(spacing: 8) {
           Circle().fill(Palette.amber).frame(width: 8, height: 8).opacity(blink ? 1 : 0.25)
-          Text("Waiting for iPhone").scaledFont(13).foregroundStyle(Palette.waiting)
+          Text(WatchCopy.t("Waiting for iPhone")).scaledFont(13).foregroundStyle(Palette.waiting)
         }
         .padding(.top, 8)
-        Text("Sends when your phone is in range.").scaledFont(12).foregroundStyle(Palette.dim)
+        Text(WatchCopy.t("Sends when your phone is in range.")).scaledFont(12).foregroundStyle(Palette.dim)
         QueueRecordButton(flow: flow).padding(.top, 8)
         Spacer(minLength: 0)
-        Text("\(transfer.inQueue) in queue \u{00B7} \(megabytes(transfer.queuedBytes))")
+        Text("\(WatchCopy.inQueue(transfer.inQueue)) \u{00B7} \(megabytes(transfer.queuedBytes))")
           .scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim)
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
@@ -386,7 +386,7 @@ struct SendingView: View {
   var body: some View {
     FitOrScroll {
       VStack(alignment: .leading, spacing: 0) {
-        Text(Routing.sendingTitle(processOnCloud: transfer.context.processOnCloud)).scaledFont(20, weight: .bold).tracking(-0.4)
+        Text(WatchCopy.t(Routing.sendingTitle(processOnCloud: transfer.context.processOnCloud))).scaledFont(20, weight: .bold).tracking(-0.4)
         Text(item.meta).scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim).padding(.top, 6)
         Capsule().fill(Palette.track).frame(height: 6)
           .overlay(alignment: .leading) {
@@ -396,14 +396,14 @@ struct SendingView: View {
           }
           .clipShape(Capsule()).padding(.top, 14)
         HStack {
-          Text("\(megabytes(Int64(Double(item.bytes) * fraction))) of \(megabytes(item.bytes))")
+          Text(WatchCopy.sizeOf(megabytes(Int64(Double(item.bytes) * fraction)), megabytes(item.bytes)))
           Spacer()
           Text("\(Int(fraction * 100))%")
         }
         .scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim).padding(.top, 8)
         QueueRecordButton(flow: flow).padding(.top, 8)
         Spacer(minLength: 0)
-        Text("You can lower your wrist. It keeps going.").scaledFont(12).foregroundStyle(Palette.dim)
+        Text(WatchCopy.t("You can lower your wrist. It keeps going.")).scaledFont(12).foregroundStyle(Palette.dim)
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
     }
@@ -419,8 +419,8 @@ struct DeliveredView: View {
     let copy = Routing.deliveredCopy(processOn: transfer.context.processOn)
     FitOrScroll {
       VStack(alignment: .leading, spacing: 8) {
-        Text(copy.title).scaledFont(20, weight: .bold).tracking(-0.4)
-        Text(copy.body).scaledFont(12).foregroundStyle(Palette.dim)
+        Text(WatchCopy.t(copy.title)).scaledFont(20, weight: .bold).tracking(-0.4)
+        Text(WatchCopy.t(copy.body)).scaledFont(12).foregroundStyle(Palette.dim)
         Spacer(minLength: 0)
         QueueRecordButton(flow: flow)
       }
@@ -448,17 +448,17 @@ struct ReadyView: View {
         Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
           .frame(width: 30, height: 30).background(Palette.cyan).clipShape(Circle())
           .accessibilityHidden(true)
-        Text("Ready on iPhone").scaledFont(20, weight: .bold).tracking(-0.4).padding(.top, 10)
+        Text(WatchCopy.t("Ready on iPhone")).scaledFont(20, weight: .bold).tracking(-0.4).padding(.top, 10)
         Text(item.meta).scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim).padding(.top, 6)
-        Text("Write-up finished. Open it on your phone.").scaledFont(12).foregroundStyle(Palette.dim).padding(.top, 8)
+        Text(WatchCopy.t("Write-up finished. Open it on your phone.")).scaledFont(12).foregroundStyle(Palette.dim).padding(.top, 8)
         Spacer(minLength: 4)
         Button { transfer.openOnPhone(info) } label: {
-          Text("Open on iPhone").scaledFont(14, weight: .semibold).frame(maxWidth: .infinity, minHeight: 44)
+          Text(WatchCopy.t("Open on iPhone")).scaledFont(14, weight: .semibold).frame(maxWidth: .infinity, minHeight: 44)
             .overlay(Capsule().stroke(Palette.cyan, lineWidth: 0.5))
         }
         .buttonStyle(.plain).foregroundStyle(Palette.cyan)
         QueueRecordButton(flow: flow).padding(.top, 6)
-        Button("Done") { transfer.dismissDelivered() }.scaledFont(12).buttonStyle(.plain).foregroundStyle(Palette.dim)
+        Button(WatchCopy.t("Done")) { transfer.dismissDelivered() }.scaledFont(12).buttonStyle(.plain).foregroundStyle(Palette.dim)
           .frame(maxWidth: .infinity, minHeight: 30)
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
@@ -471,4 +471,4 @@ func timeString(_ seconds: TimeInterval) -> String {
   return String(format: "%02d:%02d", total / 60, total % 60)
 }
 
-func megabytes(_ bytes: Int64) -> String { String(format: "%.1f MB", Double(bytes) / 1_048_576) }
+func megabytes(_ bytes: Int64) -> String { WatchCopy.megabytes(bytes) }

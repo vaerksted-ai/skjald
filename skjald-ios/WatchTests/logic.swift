@@ -109,16 +109,49 @@ struct Main {
     check(!MarkHint.shouldShow(shownBefore: true, markCount: 0), "shown once, not again")
 
     // A recording that ended early says so, with the saved length.
-    check(EarlyEndNotice.line(seconds: 42 * 60) == "Recording ended early. 42 min saved.", "recovered recording, 42 minutes")
-    check(EarlyEndNotice.line(seconds: 42 * 60 + 59) == "Recording ended early. 42 min saved.", "whole minutes, rounded down")
-    check(EarlyEndNotice.line(seconds: 3 * 60 * 60) == "Recording ended early. 180 min saved.", "a long recording stays in minutes")
-    check(EarlyEndNotice.line(seconds: 20) == "Recording ended early. Under 1 min saved.", "under a minute is not shown as 0")
-    check(EarlyEndNotice.saved(seconds: 600) == "10 min saved", "the give-up notification body")
-    check(EarlyEndNotice.title == "Recording ended early", "the give-up notification title")
+    check(EarlyEndNotice.line(seconds: 42 * 60, in: .english) == "Recording ended early. 42 min saved.", "recovered recording, 42 minutes")
+    check(EarlyEndNotice.line(seconds: 42 * 60 + 59, in: .english) == "Recording ended early. 42 min saved.", "whole minutes, rounded down")
+    check(EarlyEndNotice.line(seconds: 3 * 60 * 60, in: .english) == "Recording ended early. 180 min saved.", "a long recording stays in minutes")
+    check(EarlyEndNotice.line(seconds: 20, in: .english) == "Recording ended early. Under 1 min saved.", "under a minute is not shown as 0")
+    check(EarlyEndNotice.saved(seconds: 600, in: .english) == "10 min saved", "the give-up notification body")
+    check(EarlyEndNotice.title(in: .english) == "Recording ended early", "the give-up notification title")
     EarlyEndNotice.remember(seconds: 120)
-    check(UserDefaults.standard.string(forKey: EarlyEndNotice.key) == "Recording ended early. 2 min saved.", "remembered for the next open")
+    check(UserDefaults.standard.string(forKey: EarlyEndNotice.key) == EarlyEndNotice.line(seconds: 120), "remembered for the next open")
     EarlyEndNotice.clear()
     check(UserDefaults.standard.string(forKey: EarlyEndNotice.key) == nil, "cleared once dismissed")
+
+    // Danish on the wrist: the first Danish or English language of the watch picks the words.
+    check(WatchLanguage.pick(from: ["da-DK"]) == .danish, "Danish watch")
+    check(WatchLanguage.pick(from: ["da"]) == .danish, "bare Danish")
+    check(WatchLanguage.pick(from: ["en-US", "da-DK"]) == .english, "the first language wins")
+    check(WatchLanguage.pick(from: ["de-DE", "da-DK"]) == .danish, "unsupported languages are skipped")
+    check(WatchLanguage.pick(from: ["sv-SE"]) == .english, "Swedish is not on the wrist yet")
+    check(WatchLanguage.pick(from: []) == .english, "no language reads as English")
+    check(WatchCopy.t("Record", in: .english) == "Record", "English is the key")
+    check(WatchCopy.t("Record", in: .danish) == "Optag", "Danish Record")
+    check(WatchCopy.t("No such line", in: .danish) == "No such line", "a missing line shows in English")
+    // The words that reach the wrist through the rules (routing, notices) all have a Danish line.
+    for cloud in [true, false] {
+      let title = Routing.sendingTitle(processOnCloud: cloud)
+      check(WatchCopy.t(title, in: .danish) != title, "Danish sending title: \(title)")
+    }
+    for on in [ProcessOn.device, .cloud, .ask] {
+      let copy = Routing.deliveredCopy(processOn: on)
+      check(WatchCopy.t(copy.title, in: .danish) != copy.title, "Danish sent title: \(copy.title)")
+      check(WatchCopy.t(copy.body, in: .danish) != copy.body, "Danish sent body: \(copy.body)")
+    }
+    check(EarlyEndNotice.line(seconds: 42 * 60, in: .danish) == "Optagelsen sluttede tidligt. 42 min gemt.", "Danish early end, 42 minutes")
+    check(EarlyEndNotice.line(seconds: 20, in: .danish) == "Optagelsen sluttede tidligt. Under 1 min gemt.", "Danish early end, under a minute")
+    check(WatchCopy.marks(1, in: .danish) == "1 m\u{E6}rke" && WatchCopy.marks(2, in: .danish) == "2 m\u{E6}rker", "Danish marks")
+    check(WatchCopy.marks(1, in: .english) == "1 mark" && WatchCopy.marks(2, in: .english) == "2 marks", "English marks")
+    check(WatchCopy.agreed(2, of: 3, in: .english) == "2 of 3 agreed", "English agreed")
+    check(WatchCopy.agreed(2, of: 3, in: .danish) == "2 af 3 har sagt ja", "Danish agreed")
+    check(WatchCopy.inQueue(3, in: .danish) == "3 i k\u{F8}", "Danish queue")
+    check(WatchCopy.megabytes(1_572_864, in: .english) == "1.5 MB", "English megabytes")
+    check(WatchCopy.megabytes(1_572_864, in: .danish) == "1,5 MB", "Danish megabytes use a comma")
+    check(WatchCopy.spokenTime(minutes: 1, seconds: 2, in: .danish) == "1 minut 2 sekunder", "Danish spoken time")
+    check(WatchCopy.spokenTime(minutes: 2, seconds: 1, in: .english) == "2 minutes 1 second", "English spoken time")
+    for (english, danish) in WatchCopy.danish { check(!danish.isEmpty && (danish != english || english == "REC"), "Danish line for: \(english)") }
 
     print(failures == 0 ? "watch logic: all checks passed" : "watch logic: \(failures) failed")
     exit(failures == 0 ? 0 : 1)

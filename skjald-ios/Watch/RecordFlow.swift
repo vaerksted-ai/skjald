@@ -57,7 +57,7 @@ final class RecordFlow: ObservableObject {
   func askPhone(transfer: Transfer) {
     let id = UUID().uuidString.lowercased()
     guard transfer.askPhoneForConsent(requestId: id) else {
-      failure = "Open Skjald on your iPhone first."
+      failure = WatchCopy.t("Open Skjald on your iPhone first.")
       return
     }
     failure = nil
@@ -98,11 +98,11 @@ final class RecordFlow: ObservableObject {
       try await recorder.start(consent: meta)
       reset()
     } catch Recorder.Failure.permissionDenied {
-      fail("Allow the microphone in Settings.")
+      fail(WatchCopy.t("Allow the microphone in Settings."))
     } catch Recorder.Failure.lowStorage {
-      fail("Not enough space on the watch.")
+      fail(WatchCopy.t("Not enough space on the watch."))
     } catch {
-      fail("Could not start.")
+      fail(WatchCopy.t("Could not start."))
     }
   }
 

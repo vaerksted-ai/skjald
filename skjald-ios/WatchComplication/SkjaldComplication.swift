@@ -71,13 +71,13 @@ struct ComplicationView: View {
           if let next = entry.next {
             Text("\(SharedState.hhmm.string(from: next.start)) \(next.title)").font(.system(size: 13)).lineLimit(1)
           }
-          Text("Tap to record").font(.system(size: 13, weight: .semibold)).widgetAccentable()
+          Text(WatchCopy.t("Tap to record")).font(.system(size: 13, weight: .semibold)).widgetAccentable()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       case .accessoryInline:
         HStack(spacing: 6) {
           Bars(scale: 0.6)
-          Text("Record")
+          Text(WatchCopy.t("Record"))
         }
       default:
         Bars()
@@ -95,8 +95,8 @@ struct SkjaldComplication: Widget {
     StaticConfiguration(kind: kind, provider: ComplicationProvider()) { entry in
       ComplicationView(entry: entry)
     }
-    .configurationDisplayName("Record with Skjald")
-    .description("Starts a recording. Shows your next meeting.")
+    .configurationDisplayName(WatchCopy.t("Record with Skjald"))
+    .description(WatchCopy.t("Starts a recording. Shows your next meeting."))
     .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
   }
 }

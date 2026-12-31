@@ -77,16 +77,18 @@ enum MarkHint {
 enum EarlyEndNotice {
   /// Watch-local: the line waiting to be shown (UserDefaults key). Empty when there is none.
   static let key = "notice.endedEarly"
-  static let title = "Recording ended early"
+  static func title(in language: WatchLanguage = .current) -> String { WatchCopy.t("Recording ended early", in: language) }
 
   /// "42 min saved". Under a minute says so, rather than showing 0.
-  static func saved(seconds: TimeInterval) -> String {
+  static func saved(seconds: TimeInterval, in language: WatchLanguage = .current) -> String {
     let minutes = Int(seconds / 60)
-    return minutes < 1 ? "Under 1 min saved" : "\(minutes) min saved"
+    return minutes < 1 ? WatchCopy.t("Under 1 min saved", in: language) : WatchCopy.minutesSaved(minutes, in: language)
   }
 
   /// The line on the wrist: "Recording ended early. 42 min saved."
-  static func line(seconds: TimeInterval) -> String { "\(title). \(saved(seconds: seconds))." }
+  static func line(seconds: TimeInterval, in language: WatchLanguage = .current) -> String {
+    "\(title(in: language)). \(saved(seconds: seconds, in: language))."
+  }
 
   static func remember(seconds: TimeInterval) { UserDefaults.standard.set(line(seconds: seconds), forKey: key) }
   static func clear() { UserDefaults.standard.removeObject(forKey: key) }
