@@ -37,7 +37,7 @@ enum WatchCopy {
   /// "1 mark", "2 marks".
   static func marks(_ n: Int, in language: WatchLanguage = .current) -> String {
     switch language {
-    case .danish: return "\(n) \(n == 1 ? "m\u{E6}rke" : "m\u{E6}rker")"
+    case .danish: return "\(n) \(n == 1 ? "markering" : "markeringer")"
     case .english: return "\(n) \(n == 1 ? "mark" : "marks")"
     }
   }
@@ -84,7 +84,7 @@ enum WatchCopy {
     "Announce before recording is on.": "Du skal sige det h\u{F8}jt, f\u{F8}r der optages.",
     // Consent
     "Tell the room": "Sig det til rummet",
-    "Said it, start": "Sagt det, start",
+    "Said it, start": "Sagt, start",
     "Everyone must agree": "Alle skal sige ja",
     "Participants confirm on your iPhone first.": "Deltagerne bekr\u{E6}fter f\u{F8}rst p\u{E5} din iPhone.",
     "Ask on iPhone": "Sp\u{F8}rg p\u{E5} iPhone",
@@ -95,13 +95,13 @@ enum WatchCopy {
     // Recording
     "PAUSED": "PAUSE",
     "REC": "REC",
-    "Mark this moment": "M\u{E6}rk dette \u{F8}jeblik",
+    "Mark this moment": "Mark\u{E9}r dette \u{F8}jeblik",
     "Paused. Tap to continue": "P\u{E5} pause. Tryk for at forts\u{E6}tte",
     "Recording is paused. Continue recording": "Optagelsen er sat p\u{E5} pause. Forts\u{E6}t optagelsen",
     "Paused": "P\u{E5} pause",
-    "Tap the wave to mark": "Tryk p\u{E5} b\u{F8}lgen for at m\u{E6}rke",
+    "Tap the wave to mark": "Tryk p\u{E5} b\u{F8}lgen for at markere",
     "Saved on watch": "Gemt p\u{E5} uret",
-    "Hold to stop": "Hold for at stoppe",
+    "Hold to stop": "Hold nede for at stoppe",
     "Stop recording": "Stop optagelsen",
     "Resume recording": "Forts\u{E6}t optagelsen",
     "Pause recording": "S\u{E6}t optagelsen p\u{E5} pause",
@@ -126,11 +126,11 @@ enum WatchCopy {
     "Not enough space on the watch.": "Ikke nok plads p\u{E5} uret.",
     "Could not start.": "Kunne ikke starte.",
     // Notices
-    "Recording ended early": "Optagelsen sluttede tidligt",
+    "Recording ended early": "Optagelsen sluttede for tidligt",
     "Under 1 min saved": "Under 1 min gemt",
     "Recording paused": "Optagelsen er sat p\u{E5} pause",
     "Something took the microphone. Tap to continue. What was said until then is saved.":
-      "Noget tog mikrofonen. Tryk for at forts\u{E6}tte. Det, der er sagt indtil nu, er gemt.",
+      "Noget andet overtog mikrofonen. Tryk for at forts\u{E6}tte. Det, der er sagt indtil nu, er gemt.",
     // Meeting reminder actions
     "Not now": "Ikke nu",
     // Complication

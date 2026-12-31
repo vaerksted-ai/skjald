@@ -140,9 +140,9 @@ struct Main {
       check(WatchCopy.t(copy.title, in: .danish) != copy.title, "Danish sent title: \(copy.title)")
       check(WatchCopy.t(copy.body, in: .danish) != copy.body, "Danish sent body: \(copy.body)")
     }
-    check(EarlyEndNotice.line(seconds: 42 * 60, in: .danish) == "Optagelsen sluttede tidligt. 42 min gemt.", "Danish early end, 42 minutes")
-    check(EarlyEndNotice.line(seconds: 20, in: .danish) == "Optagelsen sluttede tidligt. Under 1 min gemt.", "Danish early end, under a minute")
-    check(WatchCopy.marks(1, in: .danish) == "1 m\u{E6}rke" && WatchCopy.marks(2, in: .danish) == "2 m\u{E6}rker", "Danish marks")
+    check(EarlyEndNotice.line(seconds: 42 * 60, in: .danish) == "Optagelsen sluttede for tidligt. 42 min gemt.", "Danish early end, 42 minutes")
+    check(EarlyEndNotice.line(seconds: 20, in: .danish) == "Optagelsen sluttede for tidligt. Under 1 min gemt.", "Danish early end, under a minute")
+    check(WatchCopy.marks(1, in: .danish) == "1 markering" && WatchCopy.marks(2, in: .danish) == "2 markeringer", "Danish marks")
     check(WatchCopy.marks(1, in: .english) == "1 mark" && WatchCopy.marks(2, in: .english) == "2 marks", "English marks")
     check(WatchCopy.agreed(2, of: 3, in: .english) == "2 of 3 agreed", "English agreed")
     check(WatchCopy.agreed(2, of: 3, in: .danish) == "2 af 3 har sagt ja", "Danish agreed")
