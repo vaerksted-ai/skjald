@@ -358,8 +358,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
   private func postPausedNotice() {
     let content = UNMutableNotificationContent()
-    content.title = "Recording paused"
-    content.body = "Something took the microphone. Tap to continue. What was said until then is saved."
+    content.title = WatchCopy.t("Recording paused")
+    content.body = WatchCopy.t("Something took the microphone. Tap to continue. What was said until then is saved.")
     content.sound = .default
     let request = UNNotificationRequest(
       identifier: Self.pausedNoticeID, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
@@ -368,7 +368,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
   private static func postEndedEarlyNotice(seconds: TimeInterval) {
     let content = UNMutableNotificationContent()
-    content.title = EarlyEndNotice.title
+    content.title = EarlyEndNotice.title()
     content.body = EarlyEndNotice.saved(seconds: seconds) + "."
     content.sound = .default
     let request = UNNotificationRequest(

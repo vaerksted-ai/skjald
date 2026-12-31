@@ -72,8 +72,8 @@ final class ReminderNotifications: NSObject, UNUserNotificationCenterDelegate {
       UNNotificationCategory(
         identifier: id,
         actions: [
-          UNNotificationAction(identifier: Self.record, title: "Record", options: [.foreground]),
-          UNNotificationAction(identifier: Self.dismiss, title: "Not now", options: []),
+          UNNotificationAction(identifier: Self.record, title: WatchCopy.t("Record"), options: [.foreground]),
+          UNNotificationAction(identifier: Self.dismiss, title: WatchCopy.t("Not now"), options: []),
         ],
         intentIdentifiers: [],
         options: []
