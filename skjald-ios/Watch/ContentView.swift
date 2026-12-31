@@ -19,10 +19,10 @@ struct ContentView: View {
       } else {
         switch transfer.phase {
         case .idle: IdleView(flow: flow)
-        case .waiting(let item): WaitingView(item: item)
-        case .sending(let item, let fraction): SendingView(item: item, fraction: fraction)
-        case .delivered: DeliveredView()
-        case .ready(let item, let info): ReadyView(item: item, info: info)
+        case .waiting(let item): WaitingView(item: item, flow: flow)
+        case .sending(let item, let fraction): SendingView(item: item, fraction: fraction, flow: flow)
+        case .delivered: DeliveredView(flow: flow)
+        case .ready(let item, let info): ReadyView(item: item, info: info, flow: flow)
         }
       }
     }
@@ -328,10 +328,29 @@ struct Waveform: View {
 
 // MARK: Queue states
 
+/// Record on the queue screens, so a recording that is still queued never hides the way to start the
+/// next one. Same flow as the idle screen's button (consent included), smaller, with its own failure line.
+struct QueueRecordButton: View {
+  @EnvironmentObject private var recorder: Recorder
+  @EnvironmentObject private var transfer: Transfer
+  @ObservedObject var flow: RecordFlow
+
+  var body: some View {
+    VStack(spacing: 4) {
+      Button { flow.begin(recorder: recorder, transfer: transfer) } label: {
+        Text("Record").scaledFont(14, weight: .bold).frame(maxWidth: .infinity, minHeight: 36)
+      }
+      .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
+      if let failure = flow.failure { Text(failure).scaledFont(12).foregroundStyle(Palette.pink) }
+    }
+  }
+}
+
 struct WaitingView: View {
   @EnvironmentObject private var transfer: Transfer
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let item: QueuedRecording
+  @ObservedObject var flow: RecordFlow
   @State private var blink = false
 
   var body: some View {
@@ -345,6 +364,7 @@ struct WaitingView: View {
         }
         .padding(.top, 8)
         Text("Sends when your phone is in range.").scaledFont(12).foregroundStyle(Palette.dim)
+        QueueRecordButton(flow: flow).padding(.top, 8)
         Spacer(minLength: 0)
         Text("\(transfer.inQueue) in queue \u{00B7} \(megabytes(transfer.queuedBytes))")
           .scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim)
@@ -361,6 +381,7 @@ struct SendingView: View {
   @EnvironmentObject private var transfer: Transfer
   let item: QueuedRecording
   let fraction: Double
+  @ObservedObject var flow: RecordFlow
 
   var body: some View {
     FitOrScroll {
@@ -380,6 +401,7 @@ struct SendingView: View {
           Text("\(Int(fraction * 100))%")
         }
         .scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim).padding(.top, 8)
+        QueueRecordButton(flow: flow).padding(.top, 8)
         Spacer(minLength: 0)
         Text("You can lower your wrist. It keeps going.").scaledFont(12).foregroundStyle(Palette.dim)
       }
@@ -391,6 +413,7 @@ struct SendingView: View {
 /// Imported by the phone, write-up not finished yet. The copy follows where it is written up.
 struct DeliveredView: View {
   @EnvironmentObject private var transfer: Transfer
+  @ObservedObject var flow: RecordFlow
 
   var body: some View {
     let copy = Routing.deliveredCopy(processOn: transfer.context.processOn)
@@ -399,9 +422,15 @@ struct DeliveredView: View {
         Text(copy.title).scaledFont(20, weight: .bold).tracking(-0.4)
         Text(copy.body).scaledFont(12).foregroundStyle(Palette.dim)
         Spacer(minLength: 0)
-        Button("Done") { transfer.dismissDelivered() }.tint(Palette.cyan)
+        QueueRecordButton(flow: flow)
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+    }
+    // No Done tap: the screen clears itself. The task is cancelled if the screen goes away first (a
+    // recording started, or the write-up arrived), and starts again if it comes back.
+    .task {
+      try? await Task.sleep(nanoseconds: UInt64(Routing.deliveredClearSeconds * 1_000_000_000))
+      if !Task.isCancelled { transfer.dismissDelivered() }
     }
   }
 }
@@ -411,6 +440,7 @@ struct ReadyView: View {
   @EnvironmentObject private var transfer: Transfer
   let item: QueuedRecording
   let info: ReadyInfo
+  @ObservedObject var flow: RecordFlow
 
   var body: some View {
     FitOrScroll {
@@ -427,6 +457,7 @@ struct ReadyView: View {
             .overlay(Capsule().stroke(Palette.cyan, lineWidth: 0.5))
         }
         .buttonStyle(.plain).foregroundStyle(Palette.cyan)
+        QueueRecordButton(flow: flow).padding(.top, 6)
         Button("Done") { transfer.dismissDelivered() }.scaledFont(12).buttonStyle(.plain).foregroundStyle(Palette.dim)
           .frame(maxWidth: .infinity, minHeight: 30)
       }

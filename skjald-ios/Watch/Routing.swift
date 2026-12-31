@@ -39,6 +39,9 @@ enum Routing {
     var body: String
   }
 
+  /// The "sent" screen clears itself after this many seconds, so it needs no Done tap.
+  static let deliveredClearSeconds: Double = 5
+
   static func deliveredCopy(processOn: ProcessOn) -> DeliveredCopy {
     switch processOn {
     case .device: return DeliveredCopy(title: "Sent to iPhone", body: "It is being written up on your phone.")

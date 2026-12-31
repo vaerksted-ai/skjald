@@ -35,6 +35,8 @@ struct Main {
     check(Routing.deliveredCopy(processOn: .cloud) == .init(title: "Sent", body: "Being written up in Skjald Cloud."), "sent, cloud")
     check(Routing.deliveredCopy(processOn: .ask) == .init(title: "Sent to iPhone", body: "Your phone writes it up."), "sent, decided per meeting")
 
+    check(Routing.deliveredClearSeconds == 5, "the sent screen clears itself after 5 seconds")
+
     // Consent: where everyone must agree the screen comes up whatever Announce says.
     check(ConsentRules(announce: false, strict: false).firstStep == .none, "announce off starts at once")
     check(!ConsentRules(announce: false, strict: false).gated, "announce off is not gated")
