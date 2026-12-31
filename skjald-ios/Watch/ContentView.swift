@@ -127,7 +127,7 @@ struct ConsentView: View {
           Text(copy.go).scaledFont(14, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain).foregroundStyle(.white)
-        .background(Palette.sunsetDeep.opacity(copy.enabled ? 1 : 0.35)).clipShape(Capsule())
+        .background(Capsule().fill(Palette.sunsetDeep).opacity(copy.enabled ? 1 : 0.35))
         .disabled(!copy.enabled)
         // Stays under every step: on the waiting step it also withdraws the request on the phone.
         Button { flow.cancel(transfer: transfer) } label: {

@@ -67,7 +67,7 @@ permissions:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -90,18 +90,21 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.gate.outputs.enabled == 'true'
 
-      - name: Select Xcode 26
+      # Apple refuses iOS uploads built with an SDK older than iOS 27 from April 2027 (ITMS-90725).
+      # The default Xcode.app on the xcode-27 image is Xcode 27. Not a glob over Xcode_27*.app: sorted
+      # last it would pick the Release Candidate folder.
+      - name: Select Xcode 27
         if: steps.gate.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          if [ -z "$xcode" ]; then
-            echo "::error::No Xcode 26.x on this runner image."
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ "${major:-0}" -lt 27 ]; then
+            echo "::error::Expected Xcode 27 or later on this runner image, got ${major:-none}."
             ls -d /Applications/Xcode*.app || true
             exit 1
           fi
-          sudo xcode-select -s "$xcode/Contents/Developer"
-          xcodebuild -version
 
       - name: Install Rust stable
         if: steps.gate.outputs.enabled == 'true'
@@ -161,6 +164,9 @@ jobs:
           set -euo pipefail
           build_number=$(date -u +%y%m%d%H%M)
           echo "BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+          # The watch app is built by a nested xcodebuild inside the archive (skjald-ios/watch.yml). It needs
+          # the same App Store Connect key to create its profiles.
+          export SKJALD_WATCH_SIGNING_ARGS="-authenticationKeyPath $RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8 -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
           xcodebuild archive \
             -project SkjaldNative.xcodeproj -scheme SkjaldNative \
             -destination 'generic/platform=iOS' \
