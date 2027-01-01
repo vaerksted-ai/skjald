@@ -146,6 +146,7 @@ struct CloudPage: View {
             Text("Sign in or create account").font(Theme.body(15, weight: .semibold)).foregroundStyle(Color.white)
                 .padding(.horizontal, 22).frame(minHeight: 44)
                 .background(Capsule().fill(Theme.sunsetDeep))
+                .sunsetRim()
         }
         .settingsPress()
         .padding(.top, 6)
@@ -166,6 +167,7 @@ struct CloudPage: View {
             Text("See plans").font(Theme.body(15, weight: .semibold)).foregroundStyle(Color.white)
                 .padding(.horizontal, 22).frame(minHeight: 44)
                 .background(Capsule().fill(Theme.sunsetDeep))
+                .sunsetRim()
         }
         .settingsPress()
         .padding(.top, 6)
@@ -271,6 +273,7 @@ struct CloudPage: View {
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 22).frame(height: 44)
                         .background(Capsule().fill(Theme.sunsetDeep))
+                        .sunsetRim()
                 }
                 .disabled(busy || serviceURL.trimmingCharacters(in: .whitespaces).isEmpty || key.isEmpty)
                 .opacity(busy || key.isEmpty ? 0.5 : 1)

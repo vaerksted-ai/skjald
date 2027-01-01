@@ -84,6 +84,7 @@ struct SyncSetupSheet: View {
                 .font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.onSunset)
                 .frame(maxWidth: .infinity).frame(minHeight: 50)
                 .background(Capsule().fill(Theme.sunsetDeep))
+                .sunsetRim()
         }
         .settingsPress()
         .disabled(!enabled)

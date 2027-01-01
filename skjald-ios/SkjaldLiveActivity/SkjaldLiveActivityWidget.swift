@@ -142,12 +142,15 @@ private struct RecordingTimer: View {
 /// Lock Screen: a wide sunset pill with "Stop". Dynamic Island: a 44 pt pink disc with a white square.
 private struct StopButton: View {
   let wide: Bool
+  @Environment(\.colorScheme) private var colorScheme
   var body: some View {
     Button(intent: StopRecordingIntent()) {
       if wide {
         Text("Stop").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
           .frame(maxWidth: .infinity).frame(height: 40)
           .background(Capsule().fill(sunsetDeep))
+          // The 1 pt rim the deep pill needs on a dark Lock Screen; clear in light.
+          .overlay { Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.30 : 0), lineWidth: 1) }
       } else {
         RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 14, height: 14)
           .frame(width: 44, height: 44).background(Circle().fill(pink))

@@ -56,6 +56,9 @@ enum Theme {
     static let surface2 = Color.dynamic(dark: 0x26224A, light: 0xE4E0EE)
     static let lift = Color.dynamic(dark: 0x2C284A, light: 0xFFFFFF)
     static let inkFaint = Color.dynamic(dark: 0x6F6890, light: 0x8A84A3)
+    /// The 1 pt rim on a deep sunset pill: white at 30 % in dark (lifts the violet end to 3:1 or more
+    /// against dark cards and black), clear in light.
+    static let sunsetRim = Color.dynamic(dark: 0xFFFFFF, light: 0xFFFFFF, alpha: 0.30, lightAlpha: 0)
     /// `text-on-sunset`: white on the sunset gradient.
     static let onSunset = Color.white
     /// shadcn success (142 76% 36%) and warning (32 95% 44%), the same in both themes.

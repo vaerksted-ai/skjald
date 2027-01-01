@@ -28,6 +28,7 @@ struct RecoveryCard: View {
                             .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
                             .frame(maxWidth: .infinity).frame(minHeight: 44)
                             .background(Theme.sunsetDeep, in: Capsule())
+                            .sunsetRim()
                     }
                     .buttonStyle(PressStyle())
                     Button { confirmDiscard = true } label: {
