@@ -64,6 +64,14 @@ struct SunsetButtonStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// The 1 pt edge rim for a deep sunset pill (`Theme.sunsetRim`): apply right after the pill's
+    /// background. Not for pills that already carry a glow or shadow.
+    func sunsetRim() -> some View {
+        overlay { Capsule().strokeBorder(Theme.sunsetRim, lineWidth: 1) }
+    }
+}
+
 /// A glass pill button (secondary action).
 struct GlassButtonStyle: ButtonStyle {
     var height: CGFloat = 52

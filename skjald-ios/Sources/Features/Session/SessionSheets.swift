@@ -248,6 +248,7 @@ struct EditLineSheet: View {
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(SessionStyle.onSunset)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
                         .background(Theme.sunsetDeep, in: Capsule())
+                        .sunsetRim()
                 }
                 .sessionPress()
             }
@@ -398,6 +399,7 @@ struct ReprocessSheet: View {
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(SessionStyle.onSunset)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
                         .background(Theme.sunsetDeep, in: Capsule())
+                        .sunsetRim()
                 }
                 .sessionPress()
             }
@@ -506,7 +508,7 @@ struct VoiceSheet: View {
                         .padding(.horizontal, 20)
                         .frame(minHeight: 48)
                         .background {
-                            if hasDraft { Capsule().fill(Theme.sunsetDeep) } else { Capsule().strokeBorder(Theme.border, lineWidth: 0.5) }
+                            if hasDraft { Capsule().fill(Theme.sunsetDeep).sunsetRim() } else { Capsule().strokeBorder(Theme.border, lineWidth: 0.5) }
                         }
                         .contentShape(Capsule())
                 }

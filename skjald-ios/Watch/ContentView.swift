@@ -74,6 +74,7 @@ struct IdleView: View {
           Text(WatchCopy.t("Record")).scaledFont(15, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
+      .overlay { Capsule().strokeBorder(Palette.sunsetRim, lineWidth: 1) }
         if let failure = flow.failure { Text(failure).font(.footnote).foregroundStyle(Palette.pink) }
 
         #if DEBUG
@@ -341,6 +342,7 @@ struct QueueRecordButton: View {
         Text(WatchCopy.t("Record")).scaledFont(14, weight: .bold).frame(maxWidth: .infinity, minHeight: 36)
       }
       .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
+      .overlay { Capsule().strokeBorder(Palette.sunsetRim, lineWidth: 1) }
       if let failure = flow.failure { Text(failure).scaledFont(12).foregroundStyle(Palette.pink) }
     }
   }
