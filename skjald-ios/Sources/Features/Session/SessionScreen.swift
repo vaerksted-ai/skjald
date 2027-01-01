@@ -11,6 +11,7 @@ struct SessionScreen: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
     @Environment(\.deskLayout) private var deskLayout
+    @Environment(\.scenePhase) private var scenePhase
 
     let sessionId: String
     @StateObject private var model: SessionModel
@@ -24,7 +25,9 @@ struct SessionScreen: View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            if let session = model.session {
+            if model.covered {
+                lockedCover
+            } else if let session = model.session {
                 content(session)
             } else {
                 Text(model.error ?? "")
@@ -54,6 +57,11 @@ struct SessionScreen: View {
             model.coreProvider = { try await store.coreHandle() }
             model.refreshHome = { await store.load() }
             await model.start()
+            await model.unlock()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { model.lock() }
+            if phase == .active { Task { await model.unlockIfWaiting() } }
         }
         .onDisappear { model.audio.pause() }
         .onReceive(NotificationCenter.default.publisher(for: .deskTagSession)) { _ in model.tagOpen = true }
@@ -121,6 +129,39 @@ struct SessionScreen: View {
         model.audio.pause()
         DeskSendRequest.shared.sendTo = destination
         router.presentedSheet = .share(sessionId: sessionId)
+    }
+
+    // MARK: Locked
+
+    /// What a sensitive meeting shows until Face ID or the passcode says yes: no title, no text.
+    private var lockedCover: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(Theme.cyan)
+                .accessibilityHidden(true)
+            Text("Sensitive meeting")
+                .font(Theme.body(20, weight: .bold))
+                .foregroundStyle(Theme.foreground)
+            Button { Task { await model.unlock() } } label: {
+                Text("Unlock")
+                    .font(Theme.body(15, weight: .semibold))
+                    .foregroundStyle(Theme.cyan)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 44)
+                    .sessionGlass(Capsule())
+            }
+            .sessionPress()
+            .accessibilityLabel("Unlock with Face ID or passcode")
+            Button { dismiss() } label: {
+                Text("Back")
+                    .font(Theme.body(15))
+                    .foregroundStyle(Theme.dim)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityLabel("Back")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: Content

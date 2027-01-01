@@ -322,3 +322,13 @@ enum TimelineBuilder {
         return items
     }
 }
+
+/// Professional use: a meeting marked sensitive shows a neutral label where its title would be, and no person or case,
+/// in the Home list and in notifications. The real title is only shown after the meeting is opened (Face ID or passcode).
+enum SensitiveMeeting {
+    static let label = "Sensitive meeting"
+
+    static func listTitle(_ title: String, sensitive: Bool) -> String { sensitive ? label : title }
+
+    static func listSubject(_ subject: String?, sensitive: Bool) -> String? { sensitive ? nil : subject }
+}

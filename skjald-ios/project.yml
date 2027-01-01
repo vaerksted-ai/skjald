@@ -71,6 +71,8 @@ targets:
         # Recording (recording workstream). Same wording as the Tauri app's Info.plist; the `audio`
         # background mode keeps a take alive with the screen locked.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "This application needs access to your microphone to record meeting audio."
+        # Opening a meeting marked sensitive (Settings > Professional use) asks for Face ID or the passcode.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Skjald uses Face ID to open a meeting you marked as sensitive. The scan stays on this device."
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         # All four on iPad: App Store Connect rejects an iPad app with fewer ("you need to include all of the ... orientations
         # to support iPad multitasking") unless it opts out of multitasking with UIRequiresFullScreen.

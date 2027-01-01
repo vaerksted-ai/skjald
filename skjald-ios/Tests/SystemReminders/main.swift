@@ -104,6 +104,9 @@ check(SystemReminderExtra.parse(["title": "T", "attendees": "not json"])?.attend
 // Outcome-ready and other notification copy (matches notifications/outcome_ready.rs tests).
 check(SystemOutcomeCopy.compose(title: "Friday ship", decisions: 3, actions: 2).body == "Three decisions, two to-dos.", "counts line")
 check(SystemOutcomeCopy.compose(title: "Friday ship", decisions: 3, actions: 2).title == "Friday ship is written up", "outcome title")
+let hidden = SystemOutcomeCopy.compose(title: "Case review Hansen", decisions: 3, actions: 2, sensitive: true)
+check(hidden.title == "A sensitive meeting is written up" && hidden.body == "Open it to read it.", "a sensitive outcome names no title and no counts")
+check(!hidden.title.contains("Hansen"), "the title is not in the notification")
 check(SystemOutcomeCopy.countsLine(decisions: 0, actions: 2) == "Two to-dos.", "only actions")
 check(SystemOutcomeCopy.countsLine(decisions: 1, actions: 0) == "One decision.", "singular decision")
 check(SystemOutcomeCopy.countsLine(decisions: 14, actions: 1) == "14 decisions, one to-do.", "digits past twelve")

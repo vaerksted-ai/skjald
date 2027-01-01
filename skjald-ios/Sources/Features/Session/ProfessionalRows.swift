@@ -29,6 +29,7 @@ struct ProfessionalRows: View {
             }
             .frame(minHeight: 44)
             reviewButton
+            sensitiveButton
         }
         .onAppear { draft = session.subject ?? "" }
         // The field follows the stored value once it has been saved or the meeting is reloaded.
@@ -38,6 +39,30 @@ struct ProfessionalRows: View {
     }
 
     private var reviewed: Bool { session.reviewedAt != nil }
+
+    private var sensitive: Bool { session.sensitive }
+
+    private var sensitiveButton: some View {
+        Button {
+            Task { await model.setSensitive(!sensitive) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: sensitive ? "lock.fill" : "lock.open")
+                Text(sensitive ? "Sensitive" : "Not sensitive")
+                    .font(Theme.body(14, weight: .semibold))
+                Text(sensitive ? "Tap to show the title again" : "Tap to hide the title and ask for Face ID")
+                    .font(Theme.body(13))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(sensitive ? Theme.cyan : Theme.foreground)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .sessionGlass(Capsule())
+        }
+        .sessionPress()
+        .accessibilityLabel(sensitive ? "Sensitive. Show the title again" : "Not sensitive. Mark as sensitive")
+    }
 
     private var reviewButton: some View {
         Button {

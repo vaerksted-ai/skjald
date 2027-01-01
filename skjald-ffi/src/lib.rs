@@ -72,6 +72,8 @@ pub struct TimelineSession {
     pub subject: Option<String>,
     /// Professional use: RFC3339 time the write-up was marked Reviewed. Nil while it is a draft or the switch is off.
     pub reviewed_at: Option<String>,
+    /// Professional use: the meeting is marked sensitive. False while the switch is off.
+    pub sensitive: bool,
 }
 
 impl From<skjald_core::timeline::TimelineSession> for TimelineSession {
@@ -91,6 +93,7 @@ impl From<skjald_core::timeline::TimelineSession> for TimelineSession {
             last_sent_to: s.last_sent_to,
             subject: s.subject,
             reviewed_at: s.reviewed_at,
+            sensitive: s.sensitive,
         }
     }
 }

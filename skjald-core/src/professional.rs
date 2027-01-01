@@ -146,6 +146,22 @@ pub async fn set_reviewed(
     Ok(at)
 }
 
+/// Marks the meeting sensitive, or takes the mark off. Returns what was stored. The mark is stored whatever the
+/// Professional use switch says; it only has an effect (in the timeline and the session view) while the switch is on.
+pub async fn set_sensitive(pool: &SqlitePool, meeting_id: &str, sensitive: bool) -> Result<bool, String> {
+    let done = sqlx::query("UPDATE meetings SET sensitive = ?, updated_at = ? WHERE id = ?")
+        .bind(sensitive)
+        .bind(Utc::now())
+        .bind(meeting_id)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to save the sensitive mark: {}", e))?;
+    if done.rows_affected() == 0 {
+        return Err("Session not found".to_string());
+    }
+    Ok(sensitive)
+}
+
 /// Puts the meeting back to Draft after its write-up was replaced by a new one, so an export or Send never
 /// says Reviewed on text nobody has read. Does nothing for a meeting that is already a Draft.
 pub async fn clear_reviewed(pool: &SqlitePool, meeting_id: &str) -> Result<(), String> {
@@ -346,8 +362,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_meeting_is_not_sensitive_until_marked() {
+        let pool = test_pool().await;
+        meeting(&pool, "m1").await;
+        meeting(&pool, "m2").await;
+        set_enabled(&pool, true).await.unwrap();
+        let t = crate::timeline::load_timeline_for(&pool, Some("m1")).await.unwrap();
+        assert!(!t[0].sensitive, "a new meeting is not sensitive");
+        assert!(set_sensitive(&pool, "m1", true).await.unwrap());
+        let m1 = crate::timeline::load_timeline_for(&pool, Some("m1")).await.unwrap();
+        let m2 = crate::timeline::load_timeline_for(&pool, Some("m2")).await.unwrap();
+        assert!(m1[0].sensitive);
+        assert!(!m2[0].sensitive, "another meeting is untouched");
+        assert!(!set_sensitive(&pool, "m1", false).await.unwrap());
+        let again = crate::timeline::load_timeline_for(&pool, Some("m1")).await.unwrap();
+        assert!(!again[0].sensitive, "the mark can be taken off");
+    }
+
+    #[tokio::test]
+    async fn the_sensitive_mark_has_no_effect_while_the_switch_is_off() {
+        let pool = test_pool().await;
+        meeting(&pool, "m1").await;
+        set_sensitive(&pool, "m1", true).await.unwrap();
+        let off = crate::timeline::load_timeline_for(&pool, Some("m1")).await.unwrap();
+        assert!(!off[0].sensitive, "off: nothing is hidden");
+        set_enabled(&pool, true).await.unwrap();
+        let on = crate::timeline::load_timeline_for(&pool, Some("m1")).await.unwrap();
+        assert!(on[0].sensitive, "the mark was kept and shows again when the switch is on");
+    }
+
+    #[tokio::test]
     async fn an_unknown_meeting_is_an_error() {
         let pool = test_pool().await;
+        assert!(set_sensitive(&pool, "nope", true).await.is_err());
         assert!(set_subject(&pool, "nope", Some("x")).await.is_err());
         assert!(set_reviewed(&pool, "nope", true).await.is_err());
         assert!(filing(&pool, "nope").await.is_err());

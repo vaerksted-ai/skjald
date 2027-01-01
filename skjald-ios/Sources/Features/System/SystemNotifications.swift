@@ -113,7 +113,8 @@ enum SystemNotifications {
     static func postOutcomeReady(core: SkjaldCore, meetingId: String) async {
         guard !appIsInFront, core.notificationPrefs().writeUpReady, await allowed() else { return }
         guard let session = try? await core.session(meetingId: meetingId) else { return }
-        let copy = SystemOutcomeCopy.compose(title: session.title, decisions: session.outcome.decisions.count, actions: session.outcome.actions.count)
+        let copy = SystemOutcomeCopy.compose(title: session.title, decisions: session.outcome.decisions.count, actions: session.outcome.actions.count,
+                                              sensitive: session.sensitive)
         await post(identifier: "outcome-\(meetingId)", title: copy.title, body: copy.body,
                    category: SystemOutcomeCopy.openCategory, userInfo: ["kind": outcomeKind, "meetingId": meetingId])
     }
