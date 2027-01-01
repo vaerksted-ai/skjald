@@ -137,14 +137,10 @@
       "href": "/privacy"
     },
     "line": "Använd texten från mötet som underlag när du skriver protokollet.",
-    "bullets": [
-      "Spelar in mikrofon och systemljud på Mac",
-      "Fångar ljudet från samtal på din Mac"
-    ],
+    "bullets": [],
     "bulletsNote": "Första gången du spelar in ber Macen om tillstånd för systemljud.",
     "cta": "Skriv till oss",
-    "macLink": "Hämta Skjald",
-    "macNote": "För Mac, som förhandsversion. Du behöver inget konto."
+    "macLink": "Hämta Skjald"
   },
   "faq": {
     "h2": "Vanliga frågor",

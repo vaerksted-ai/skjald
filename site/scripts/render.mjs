@@ -212,16 +212,16 @@ ${c.board.answers.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${esc
     : '';
   const privacyLink = a.privacyLink ? `\n<p class="note"><a href="${esc(a.privacyLink.href)}" lang="en">${esc(a.privacyLink.label)}</a></p>` : '';
   const answerLine = a.line ? `\n<p class="body serif">${esc(a.line)}</p>` : '';
+  // The bullets list and the note under the buttons are optional: a page with nothing approved for them leaves them out.
+  const bullets = a.bullets && a.bullets.length ? `<ul class="bullets">\n${a.bullets.map((b) => `<li>${esc(b)}</li>`).join('\n')}\n</ul>` : '';
+  const macNote = a.macNote ? `\n<p class="note">${esc(a.macNote)}</p>` : '';
   const bulletsNote = a.bulletsNote ? `\n<p class="note">${esc(a.bulletsNote)}</p>` : '';
   const answer = `<section class="answer" id="access" aria-labelledby="answer">
 <div class="mono">${esc(a.eyebrow)}</div>
 <h2 id="answer">${esc(a.h2)}</h2>
 <p class="body serif">${esc(a.body)}</p>${privacyLink}${answerLine}
-<ul class="bullets">
-${a.bullets.map((b) => `<li>${esc(b)}</li>`).join('\n')}
-</ul>${bulletsNote}
-<div class="ctas"><a class="cta" href="${esc(homeDl)}" data-cta="download">${esc(a.macLink)}</a><a href="${esc(mail)}" data-cta="email">${esc(a.cta)}</a></div>
-<p class="note">${esc(a.macNote)}</p>
+${bullets}${bulletsNote}
+<div class="ctas"><a class="cta" href="${esc(homeDl)}" data-cta="download">${esc(a.macLink)}</a><a href="${esc(mail)}" data-cta="email">${esc(a.cta)}</a></div>${macNote}
 </section>
 
 `;

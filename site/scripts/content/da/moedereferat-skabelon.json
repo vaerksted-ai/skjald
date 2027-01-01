@@ -195,13 +195,9 @@
     "eyebrow": "Slip for at skrive det selv",
     "h2": "Lad Skjald skrive referatet på din enhed.",
     "body": "Skjald transskriberer på din enhed som standard. Din lyd og tekst forlader den kun, hvis du slår Skjald Cloud til eller vælger en ekstern AI-udbyder. Cloud sletter resultater inden for 24 timer.",
-    "bullets": [
-      "Optager mikrofon og systemlyd på Mac",
-      "Optager lyden fra online møder på din Mac, uanset mødeapp. Ingen bot i opkaldet"
-    ],
+    "bullets": [],
     "cta": "Skriv til os",
-    "macLink": "Hent Skjald",
-    "macNote": "Til Mac, som forhåndsversion. Du behøver ingen konto."
+    "macLink": "Hent Skjald"
   },
   "more": {
     "h2": "Flere guides"
