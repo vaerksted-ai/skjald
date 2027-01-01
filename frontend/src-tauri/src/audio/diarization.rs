@@ -15,6 +15,7 @@ pub use skjald_core::engines::diarization::{
     absorb_sliver_clusters_capped, assign_speakers_to_transcripts, clustering_num_clusters, find_best_voice_match,
     label_and_persist_clusters, merge_similar_clusters, speaker_cap_from_invitees, INTRA_MEETING_MERGE_THRESHOLD, MAX_SPEAKERS,
 };
+use skjald_core::engines::speaker_numbers::{device_asked, note_device_run, VoiceStats};
 use crate::database::models::Transcript;
 use crate::database::repositories::meeting::MeetingsRepository;
 use crate::database::repositories::speaker::{SpeakersRepository, ME_SPEAKER_ID};
@@ -531,11 +532,20 @@ async fn run_offline_clustering(
                 }
             }
 
+            // Numbers for the log at each step (skjald_core::engines::speaker_numbers).
+            let found = VoiceStats::of_clusters(&segments, &cluster_embeddings);
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+            let merged_voices = segments
+                .iter()
+                .map(|(_, _, voice)| *voice)
+                .collect::<std::collections::HashSet<i32>>()
+                .len();
             // Noise (a cough, a few mis-clustered syllables) is not a participant: fold slivers into the
             // nearest real speaker, as the native app does.
             let voices_before_cap = distinct_voices(&absorb_sliver_clusters_capped(segments.clone(), cluster_embeddings.clone(), MAX_SPEAKERS).0);
             let (segments, cluster_embeddings) = absorb_sliver_clusters_capped(segments, cluster_embeddings, speaker_cap.unwrap_or(MAX_SPEAKERS));
+            let kept = VoiceStats::of_clusters(&segments, &cluster_embeddings);
+            note_device_run(device_asked(num_clusters, speaker_cap), &found, merged_voices, &kept);
 
             Ok((segments, cluster_embeddings, voices_before_cap))
         },
