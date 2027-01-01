@@ -1,0 +1,53 @@
+/* Skjald v5 tokens, dark. Same values as frontend/src/app/globals.css. */
+:root {
+  --page: #0e0d1c; --bg: #151328; --fg: #f3eef6; --dim: #9189b0; --dimmer: #4a4466;
+  --pink: #ff4fa3; --cyan: #5ce6ff; --line: #413f51; --danger: #ff7a8a;
+  --sunset: linear-gradient(135deg, #ff8a5b 0%, #ff4fa3 60%, #7a4bff 100%);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root { --page: #ece9f3; --bg: #f7f5fb; --fg: #1b1730; --dim: #6a6484; --dimmer: #b9b4cc; --pink: #e0348a; --cyan: #0b93b5; --line: #cbc9d2; --danger: #b3263b; color-scheme: light; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--fg); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+.page { min-height: 100vh; }
+.bar { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: var(--fg); font: 600 18px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.mark { width: 24px; height: 24px; border-radius: 50%; background: var(--sunset); }
+.spacer { flex: 1; }
+.main { max-width: 860px; margin: 24px auto; padding: 0 16px 64px; display: grid; gap: 16px; }
+.card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+.card.narrow { max-width: 440px; margin: 48px auto 0; width: 100%; }
+.card.center { text-align: center; padding: 48px 24px; }
+h1 { font-size: 24px; margin: 0 0 16px; } h2 { font-size: 18px; margin: 0 0 12px; } h3 { font-size: 16px; margin: 16px 0 6px; }
+label { display: block; margin: 12px 0 4px; font-size: 14px; color: var(--dim); }
+input, select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--page); color: var(--fg); font: inherit; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+button { padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--cyan); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--pink); border-color: var(--pink); color: #fff; font-weight: 600; }
+button.big { padding: 14px 24px; font-size: 17px; }
+button.danger { color: var(--danger); }
+button.link { border: 0; padding: 4px 8px; color: var(--cyan); }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.row.center { justify-content: center; } .row.between { justify-content: space-between; margin-top: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.dim { color: var(--dim); } .small { font-size: 14px; } .error { color: var(--danger); }
+.pill { display: inline-block; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--line); }
+.pill.live { border-color: var(--pink); color: var(--pink); }
+.clock { font: 600 56px/1.2 "Cascadia Mono", Consolas, monospace; margin: 8px 0; }
+.meter { height: 8px; border-radius: 4px; background: var(--page); overflow: hidden; max-width: 320px; margin: 0 auto 16px; }
+.meter span { display: block; height: 100%; background: var(--cyan); transition: width 0.15s; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li + li { border-top: 1px solid var(--line); }
+.rowbtn { width: 100%; text-align: left; border: 0; border-radius: 0; display: flex; flex-direction: column; padding: 12px 4px; }
+.titleinput { font-size: 22px; font-weight: 600; margin-top: 8px; border-color: transparent; background: transparent; padding-left: 0; }
+.titleinput:hover, .titleinput:focus { border-color: var(--line); padding-left: 12px; }
+.tabs { display: flex; gap: 8px; margin: 24px 0 8px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.tabs button[aria-selected="true"] { border-bottom-color: var(--pink); }
+.block ul, .block ol { margin: 0; padding-left: 20px; } .block li { margin: 4px 0; }
+.stamp { font: 13px "Cascadia Mono", Consolas, monospace; color: var(--dim); }
+.transcript p { margin: 8px 0; }
+.toast { background: var(--page); border: 1px solid var(--cyan); padding: 6px 12px; border-radius: 8px; font-size: 14px; }

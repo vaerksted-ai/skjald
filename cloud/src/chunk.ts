@@ -20,12 +20,29 @@ export function parseDuration(stderr: string): number | null {
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
 }
 
+/** The last "time=00:01:10.02" ffmpeg printed while decoding: how far it got, i.e. the real length. */
+export function parseDecodedSeconds(stderr: string): number | null {
+  const all = [...stderr.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)];
+  const m = all[all.length - 1];
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+}
+
 export async function probeSeconds(file: string): Promise<number> {
   // `ffmpeg -i` with no output exits 1 but still prints the container's duration.
   const err = await run("ffmpeg", ["-hide_banner", "-i", file]).then(() => "", (e: Error) => e.message);
   const n = parseDuration(err);
-  if (n === null || n <= 0) throw new Error("The audio file has no readable duration");
-  return n;
+  if (n !== null && n > 0) return n;
+  // A browser's MediaRecorder writes WebM as a stream, with no duration in the header ("Duration: N/A"). Decode once to count it.
+  const decoded = await new Promise<string>((resolve) => {
+    const p = spawn("ffmpeg", ["-hide_banner", "-i", file, "-vn", "-f", "null", "-"]);
+    let log = "";
+    p.stderr.on("data", (d) => (log += d));
+    p.on("error", () => resolve(""));
+    p.on("close", () => resolve(log));
+  });
+  const d = parseDecodedSeconds(decoded.replace(/\r/g, "\n"));
+  if (d === null || d <= 0) throw new Error("The audio file has no readable duration");
+  return d;
 }
 
 export interface Chunk {
