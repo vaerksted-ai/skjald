@@ -25,7 +25,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/assets/fonts.css">
 <link rel="stylesheet" href="/assets/landing.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Skjald", "operatingSystem": "iOS, iPadOS", "applicationCategory": "BusinessApplication", "slogan": "Lämna varje möte med anteckningarna klara", "offers": [{"@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "DKK"}, {"@type": "Offer", "name": "Cloud 39", "price": "39", "priceCurrency": "DKK"}, {"@type": "Offer", "name": "Cloud 79", "price": "79", "priceCurrency": "DKK"}, {"@type": "Offer", "name": "Cloud Unlimited", "price": "149", "priceCurrency": "DKK"}], "description": "Spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter.", "url": "https://skjald.app/sv/", "inLanguage": "sv", "publisher": {"@type": "Organization", "name": "Mesh Firm ApS", "address": {"@type": "PostalAddress", "addressCountry": "DK"}, "brand": {"@type": "Brand", "name": "Værksted", "url": "https://vaerksted.ai"}}}, {"@type": "FAQPage", "inLanguage": "sv", "mainEntity": [{"@type": "Question", "name": "Vad lämnar enheten?", "acceptedAnswer": {"@type": "Answer", "text": "Ljud och anteckningar stannar i appen på din enhet. Enhetens säkerhetskopia innehåller dem."}}, {"@type": "Question", "name": "Deltar en bot i samtalet?", "acceptedAnswer": {"@type": "Answer", "text": "Nej. Skjald spelar in på din enhet, så det finns ingen att bjuda in."}}, {"@type": "Question", "name": "Behövs ett konto?", "acceptedAnswer": {"@type": "Answer", "text": "Du behöver inget konto för att spela in på din enhet."}}]}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Skjald", "operatingSystem": "iOS, iPadOS", "applicationCategory": "BusinessApplication", "slogan": "Lämna varje möte med anteckningarna klara", "offers": [{"@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "DKK"}], "description": "Spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter.", "url": "https://skjald.app/sv/", "inLanguage": "sv", "publisher": {"@type": "Organization", "name": "Mesh Firm ApS", "address": {"@type": "PostalAddress", "addressCountry": "DK"}, "brand": {"@type": "Brand", "name": "Værksted", "url": "https://vaerksted.ai"}}}, {"@type": "FAQPage", "inLanguage": "sv", "mainEntity": [{"@type": "Question", "name": "Vad lämnar enheten?", "acceptedAnswer": {"@type": "Answer", "text": "Ljud och anteckningar stannar i appen på din enhet. Enhetens säkerhetskopia innehåller dem."}}, {"@type": "Question", "name": "Deltar en bot i samtalet?", "acceptedAnswer": {"@type": "Answer", "text": "Nej. Skjald spelar in på din enhet, så det finns ingen att bjuda in."}}, {"@type": "Question", "name": "Behövs ett konto?", "acceptedAnswer": {"@type": "Answer", "text": "Du behöver inget konto för att spela in på din enhet."}}]}]}</script>
 <meta name="page-type" content="home">
 <script>
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(){var t="posthog";return"posthog"!==a&&(t+="."+a),t||(t+" (stub)")},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
@@ -84,29 +84,18 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 
 <section class="sec" data-section="free" aria-labelledby="free-h">
   <h2 id="free-h">Priser</h2>
-  <div class="tiers tiers-4">
+  <div class="tiers tiers-2">
     <div class="tier">
       <h3>Gratis</h3>
       <p class="price">0 kr</p>
       <p>Spela in, transkribera och få sammanfattningen på iPhone och iPad, utan gräns på antal möten och utan konto. Hastighet och kvalitet beror på din iPhone. Bäst med 6 GB minne eller mer. Cloud finns där när din telefon är långsam.</p>
     </div>
     <div class="tier">
-      <h3>Cloud 39</h3>
-      <p class="price">39 kr i månaden inkl. moms</p>
-      <p>6 timmars molnbehandling i månaden.</p>
-    </div>
-    <div class="tier">
-      <h3>Cloud 79</h3>
-      <p class="price">79 kr i månaden inkl. moms</p>
-      <p>14 timmars molnbehandling i månaden, mer än Cloud 39.</p>
-    </div>
-    <div class="tier">
-      <h3>Cloud Unlimited</h3>
-      <p class="price">149 kr i månaden inkl. moms</p>
-      <p>Obegränsad molnbehandling. Regler för skälig användning gäller.</p>
+      <h3>Skjald Cloud</h3>
+      <p class="price">Valfritt</p>
+      <p>Av som standard. Slår du på det för ett möte går mötets ljud och text till våra servrar i Tyskland. Behandlingen är inte begränsad till EU. Abonnemang finns inte till försäljning än.</p>
     </div>
   </div>
-  <p class="tiers-note">Konton som är inloggade med Apple får en provperiod med Cloud på 3 timmar en gång.</p>
 </section>
 
 <section class="sec" data-section="faq" aria-labelledby="faq-h">

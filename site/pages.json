@@ -3,8 +3,8 @@
   "llms": {
     "summary": "Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud. Cloud deletes results within 24 hours.",
     "key_facts": [
-      "Recording on your device needs no account. On-device use is free with no meeting limit. Speed and quality depend on your iPhone. Best on 6 GB of memory or more. Cloud is there when your phone is slow. Skjald Cloud costs 39 kr a month incl. VAT for 6 hours of Cloud processing a month, 79 kr a month incl. VAT for 14 hours, or 149 kr a month incl. VAT for unlimited Cloud processing under fair use. Accounts signed in with Apple get a one-time 3-hour Cloud trial.",
-      "Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU."
+      "Recording on your device needs no account. On-device use is free with no meeting limit. Speed and quality depend on your iPhone. Best on 6 GB of memory or more. Cloud is there when your phone is slow. Skjald Cloud plans are not on sale yet.",
+      "Skjald Cloud is optional and off by default. Its servers are in Germany. It sends audio and text through outside AI services, and processing is not limited to the EU."
     ]
   },
   "pages": [
@@ -21,7 +21,7 @@
       "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-12-29"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/da/",
@@ -36,7 +36,7 @@
       "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-12-29"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/sv/",
@@ -51,7 +51,7 @@
       "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-12-29"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/guides/",
@@ -112,7 +112,7 @@
       "twin": "/sv/motesprotokoll-mall/",
       "related": ["/da/dagsorden-skabelon/", "/da/ai-moedereferat/"],
       "featured": true,
-      "lastmod": "2026-12-14"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/da/dagsorden-skabelon/",
@@ -128,7 +128,7 @@
       "twin": "/sv/dagordning-mall/",
       "related": ["/da/moedereferat-skabelon/"],
       "featured": false,
-      "lastmod": "2026-10-27"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/sv/motesprotokoll-mall/",
@@ -145,7 +145,7 @@
       "related": ["/sv/motesanteckningar/", "/sv/dagordning-mall/"],
       "also": ["/da/moedereferat-skabelon/", "/da/dagsorden-skabelon/"],
       "featured": true,
-      "lastmod": "2026-12-14"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/sv/motesanteckningar/",
@@ -160,7 +160,7 @@
       "claims_checked": true,
       "related": ["/sv/motesprotokoll-mall/", "/sv/dagordning-mall/"],
       "featured": true,
-      "lastmod": "2026-10-26"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/sv/dagordning-mall/",
@@ -176,7 +176,7 @@
       "twin": "/da/dagsorden-skabelon/",
       "related": ["/sv/motesprotokoll-mall/", "/sv/motesanteckningar/"],
       "featured": false,
-      "lastmod": "2026-10-27"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/da/ai-moedereferat/",
@@ -206,7 +206,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-12-26"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/da/sammenlign/",
@@ -281,7 +281,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-17"
+      "lastmod": "2027-01-01"
     },
     {
       "path": "/changelog",

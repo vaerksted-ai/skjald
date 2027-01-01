@@ -71,12 +71,9 @@ While there are many meeting transcription tools available, this solution stands
 ## Plans
 
 - **iPhone and iPad, Free:** On the device, with no meeting limit and no account. Speed and quality depend on your iPhone. Best on 6 GB of memory or more. Cloud is there when your phone is slow.
-- **Cloud trial:** 3 hours of Cloud processing, once, for accounts signed in with Apple.
-- **Cloud 39:** 39 kr a month incl. VAT, 6 hours of Cloud processing a month.
-- **Cloud 79:** 79 kr a month incl. VAT, 14 hours of Cloud processing a month.
-- **Cloud Unlimited:** 149 kr a month incl. VAT, unlimited Cloud processing under fair use.
+- **Skjald Cloud:** Optional and off by default. Its servers are in Germany, and processing is not limited to the EU. Plans are not on sale yet.
 
-What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans can change.
+What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md).
 
 ## Installation
 
