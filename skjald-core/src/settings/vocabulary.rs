@@ -17,13 +17,16 @@ pub struct VocabularyTerm {
     pub frequency: i64,
     /// What the engine wrote instead, when a correction taught it this word.
     pub misheard: Option<String>,
+    /// How often the person corrected this word (0 for a word added by hand and never corrected).
+    pub corrected: i64,
 }
 
-const COLUMNS: &str = "id, term, source, frequency, misheard";
+const COLUMNS: &str =
+    "id, term, source, frequency, misheard, CASE WHEN misheard IS NULL THEN 0 ELSE frequency END AS corrected";
 
 pub async fn list_terms(pool: &SqlitePool) -> Result<Vec<VocabularyTerm>, String> {
     sqlx::query_as::<_, VocabularyTerm>(&format!(
-        "SELECT {COLUMNS} FROM dictionary ORDER BY frequency DESC, last_seen DESC"
+        "SELECT {COLUMNS} FROM dictionary ORDER BY corrected DESC, last_seen DESC"
     ))
     .fetch_all(pool)
     .await
@@ -108,6 +111,7 @@ mod tests {
         let entry = add_term(&pool, "  Bergman \n  & Co ").await.unwrap();
         assert_eq!(entry.term, "Bergman & Co");
         assert_eq!((entry.source.as_str(), entry.frequency, entry.misheard), ("manual", 1, None));
+        assert_eq!(entry.corrected, 0);
         assert_eq!(list_terms(&pool).await.unwrap().len(), 1);
     }
 
@@ -140,5 +144,18 @@ mod tests {
         assert_eq!(list_terms(&pool).await.unwrap()[0].term, "Bergman");
         remove_term(&pool, &e.id).await.unwrap();
         assert!(list_terms(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn each_word_says_how_often_it_was_corrected() {
+        use crate::database::repositories::dictionary::DictionaryRepository;
+        let pool = test_pool().await;
+        add_term(&pool, "Skjald").await.unwrap();
+        add_term(&pool, "Hjørring").await.unwrap();
+        DictionaryRepository::record_correction(&pool, "Hjørring", "jørring", "correction").await.unwrap();
+        DictionaryRepository::record_correction(&pool, "Ørsted", "ersted", "correction").await.unwrap();
+        DictionaryRepository::record_correction(&pool, "Ørsted", "ersted", "correction").await.unwrap();
+        let counts: Vec<(String, i64)> = list_terms(&pool).await.unwrap().into_iter().map(|t| (t.term, t.corrected)).collect();
+        assert_eq!(counts, vec![("Ørsted".to_string(), 2), ("Hjørring".to_string(), 1), ("Skjald".to_string(), 0)]);
     }
 }

@@ -200,11 +200,20 @@ pub struct VocabularyTerm {
     pub frequency: i64,
     /// What the engine wrote instead, when a correction taught it this word.
     pub misheard: Option<String>,
+    /// How often the person corrected this word (0 when never).
+    pub corrected: i64,
 }
 
 impl From<vocabulary::VocabularyTerm> for VocabularyTerm {
     fn from(t: vocabulary::VocabularyTerm) -> Self {
-        VocabularyTerm { id: t.id, term: t.term, source: t.source, frequency: t.frequency, misheard: t.misheard }
+        VocabularyTerm {
+            id: t.id,
+            term: t.term,
+            source: t.source,
+            frequency: t.frequency,
+            misheard: t.misheard,
+            corrected: t.corrected,
+        }
     }
 }
 

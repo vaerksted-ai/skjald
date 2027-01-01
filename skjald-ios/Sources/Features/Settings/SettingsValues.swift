@@ -74,6 +74,14 @@ enum SettingsValues {
     /// "6 saved", or "None": the voices that carry a name.
     static func speakersValue(named: Int) -> String { named == 0 ? "None" : "\(named) saved" }
 
+    /// "3×": how often a saved word was corrected, shown beside it. Nothing for a word never corrected.
+    static func correctedNote(_ times: Int64) -> String? { times > 0 ? "\(times)\u{00D7}" : nil }
+
+    /// "Bergman, corrected 3 times": what VoiceOver reads for a saved word.
+    static func wordSpoken(term: String, corrected: Int64) -> String {
+        corrected > 0 ? "\(term), corrected \(corrected) \(corrected == 1 ? "time" : "times")" : term
+    }
+
     /// "12 entries", or "Empty".
     static func diagnosticsValue(entries: Int) -> String {
         entries == 0 ? "Empty" : "\(entries) \(entries == 1 ? "entry" : "entries")"

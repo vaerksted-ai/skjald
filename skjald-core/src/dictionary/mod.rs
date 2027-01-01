@@ -9,48 +9,133 @@ use crate::database::repositories::dictionary::DictionaryRepository;
 /// How many top terms to fold into a whisper.cpp initial_prompt.
 const MAX_PROMPT_TERMS: i64 = 50;
 
-/// The saved words that go into a Whisper prompt: the same top terms, in the same order and with the
-/// same cap as [`build_initial_prompt`]. Empty when there are none or the read fails.
-pub async fn prompt_terms(pool: &SqlitePool) -> Vec<String> {
-    match DictionaryRepository::top_terms(pool, MAX_PROMPT_TERMS).await {
-        Ok(terms) => terms,
+/// How many saved words and names the write-up step is told about. Fewer than the speech step, because
+/// the on-device model has a small prompt budget on a phone.
+const MAX_WRITEUP_TERMS: usize = 30;
+
+/// A saved word with how often the person corrected it. A word added by hand and never corrected has 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedWord {
+    pub term: String,
+    pub corrected: i64,
+}
+
+impl SavedWord {
+    pub fn new(term: &str, corrected: i64) -> Self {
+        SavedWord { term: term.to_string(), corrected }
+    }
+}
+
+/// Every saved word, the most corrected first and, among equals, the most recently used first. That order is
+/// what [`pick_words`] relies on for "corrected most or most recently". Empty when there are none or the read
+/// fails.
+pub async fn prompt_words(pool: &SqlitePool) -> Vec<SavedWord> {
+    match DictionaryRepository::words_by_corrections(pool).await {
+        Ok(words) => words,
         Err(e) => {
-            warn!("dictionary: failed to read prompt terms: {}", e);
+            warn!("dictionary: failed to read prompt words: {}", e);
             Vec::new()
         }
     }
 }
 
-/// The text handed to Whisper as its `initial_prompt`: the saved words (at most [`MAX_PROMPT_TERMS`]),
-/// then the names of the people in the meeting that are not already among them. `None` when there is
-/// nothing to say, so a call with no words runs exactly as it did before.
-pub fn compose_initial_prompt(terms: &[String], attendees: &[String]) -> Option<String> {
-    let mut words: Vec<&str> = terms.iter().take(MAX_PROMPT_TERMS as usize).map(String::as_str).collect();
-    for name in attendees {
-        let name = name.trim();
-        if !name.is_empty() && !words.iter().any(|w| w.to_lowercase() == name.to_lowercase()) {
-            words.push(name);
-        }
+/// True when `word` stands in `text` as a whole word or phrase, ignoring case ("AI" is not in "maintain").
+fn mentions(text: &str, word: &str) -> bool {
+    let word = word.trim().to_lowercase();
+    if word.is_empty() {
+        return false;
     }
-    words.retain(|w| !w.trim().is_empty());
+    let text = text.to_lowercase();
+    let is_edge = |c: Option<char>| c.map_or(true, |c| !c.is_alphanumeric());
+    text.match_indices(&word).any(|(at, hit)| {
+        is_edge(text[..at].chars().next_back()) && is_edge(text[at + hit.len()..].chars().next())
+    })
+}
+
+/// The words to tell a speech or write-up step about this meeting, at most `cap`, in this order:
+/// 1. the names of the people in the meeting,
+/// 2. saved words that appear in the calendar event's title or description (`event_text`),
+/// 3. saved words the person corrected, the most corrected first, then the most recent,
+/// 4. every other saved word.
+///
+/// A word that is in none of the first three groups has nothing to do with this meeting. When the whole list
+/// is longer than `cap` those words are left out, so a long list never drowns the words that matter. A list
+/// that already fits is sent whole. A name that is also a saved word is written as the person saved it.
+pub fn pick_words(saved: &[SavedWord], attendees: &[String], event_text: &str, cap: usize) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut take = |word: &str, group: &mut Vec<String>| {
+        let word = word.trim();
+        let key = word.to_lowercase();
+        if !word.is_empty() && !seen.contains(&key) {
+            seen.push(key);
+            group.push(word.to_string());
+        }
+    };
+    let spelled = |name: &str| {
+        saved.iter().find(|w| w.term.trim().to_lowercase() == name.trim().to_lowercase()).map_or(name.to_string(), |w| w.term.clone())
+    };
+
+    let (mut names, mut in_event, mut corrected, mut rest) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for name in attendees {
+        take(&spelled(name), &mut names);
+    }
+    for w in saved.iter().filter(|w| mentions(event_text, &w.term)) {
+        take(&w.term, &mut in_event);
+    }
+    for w in saved.iter().filter(|w| w.corrected > 0) {
+        take(&w.term, &mut corrected);
+    }
+    for w in saved {
+        take(&w.term, &mut rest);
+    }
+
+    let mut picked = names;
+    picked.extend(in_event);
+    picked.extend(corrected);
+    if picked.len() + rest.len() <= cap {
+        picked.extend(rest);
+    }
+    picked.truncate(cap);
+    picked
+}
+
+/// The text handed to Whisper as its `initial_prompt` (at most [`MAX_PROMPT_TERMS`] words, picked by
+/// [`pick_words`]). `None` when there is nothing to say, so a call with no words runs exactly as it did before.
+pub fn compose_initial_prompt(saved: &[SavedWord], attendees: &[String], event_text: &str) -> Option<String> {
+    let words = pick_words(saved, attendees, event_text, MAX_PROMPT_TERMS as usize);
     (!words.is_empty()).then(|| words.join(", "))
 }
 
-/// How many saved words and names the write-up step is told about. Fewer than the speech step, because
-/// the on-device model has a small prompt budget on a phone.
-const MAX_WRITEUP_TERMS: usize = 30;
-
 /// The line added to the write-up model's context so it spells the saved words and the names of the people in
 /// the meeting as the person does. `None` when there are no words and no names, so a write-up with none runs
-/// exactly as it did before. Saved words first, then the names not already among them, at most
-/// [`MAX_WRITEUP_TERMS`] together.
-pub fn compose_writeup_hint(terms: &[String], attendees: &[String]) -> Option<String> {
-    let list = compose_initial_prompt(terms, attendees)?;
-    let words: Vec<&str> = list.split(", ").take(MAX_WRITEUP_TERMS).collect();
-    Some(format!(
-        "Spell these names and terms exactly as written here when they appear in the transcript: {}.",
-        words.join(", ")
-    ))
+/// exactly as it did before. At most [`MAX_WRITEUP_TERMS`] words, picked by [`pick_words`].
+pub fn compose_writeup_hint(saved: &[SavedWord], attendees: &[String], event_text: &str) -> Option<String> {
+    let words = pick_words(saved, attendees, event_text, MAX_WRITEUP_TERMS);
+    (!words.is_empty()).then(|| {
+        format!(
+            "Spell these names and terms exactly as written here when they appear in the transcript: {}.",
+            words.join(", ")
+        )
+    })
+}
+
+/// The calendar event's text for a meeting that was started from one: its title (a meeting is named after
+/// its event). Empty for any other meeting. The event's description is not kept on the device, so it is not
+/// in it. Read on the device only; it is never sent anywhere.
+pub async fn event_text(pool: &SqlitePool, meeting_id: &str) -> String {
+    let row: Result<Option<(Option<String>,)>, _> =
+        sqlx::query_as("SELECT title FROM meetings WHERE id = ? AND calendar_event_id IS NOT NULL")
+            .bind(meeting_id)
+            .fetch_optional(pool)
+            .await;
+    match row {
+        Ok(Some((Some(title),))) => title,
+        Ok(_) => String::new(),
+        Err(e) => {
+            warn!("dictionary: failed to read the event title for {}: {}", meeting_id, e);
+            String::new()
+        }
+    }
 }
 
 /// How many words the person has corrected in a meeting: what each corrected line changed, added up.
@@ -117,50 +202,98 @@ mod tests {
         items.iter().map(|s| s.to_string()).collect()
     }
 
+    fn saved(items: &[(&str, i64)]) -> Vec<SavedWord> {
+        items.iter().map(|(t, n)| SavedWord::new(t, *n)).collect()
+    }
+
+    fn many(n: usize, corrected: i64) -> Vec<SavedWord> {
+        (0..n).map(|i| SavedWord::new(&format!("ord{i}"), corrected)).collect()
+    }
+
     #[test]
     fn no_words_and_no_names_is_no_prompt() {
-        assert_eq!(compose_initial_prompt(&[], &[]), None);
-        assert_eq!(compose_initial_prompt(&v(&["  "]), &v(&[" "])), None);
+        assert_eq!(compose_initial_prompt(&[], &[], ""), None);
+        assert_eq!(compose_initial_prompt(&saved(&[("  ", 0)]), &v(&[" "]), "  "), None);
+        assert_eq!(compose_writeup_hint(&[], &[], "Budget"), None);
     }
 
     #[test]
-    fn saved_words_come_first_then_the_attendees_not_already_there() {
-        let prompt = compose_initial_prompt(&v(&["Ørsted", "Hjørring"]), &v(&["Mette Fog", "ørsted", "Hjørring"]));
-        assert_eq!(prompt.as_deref(), Some("Ørsted, Hjørring, Mette Fog"));
-        assert_eq!(compose_initial_prompt(&[], &v(&["Mette Fog"])).as_deref(), Some("Mette Fog"));
+    fn names_come_first_then_event_words_then_corrected_then_the_rest() {
+        let words = saved(&[("Ørsted", 3), ("Hjørring", 0), ("Budget", 0), ("Skjald", 1), ("Vindmølle", 0)]);
+        let picked = pick_words(&words, &v(&["Mette Fog"]), "Budget review with Hjørring", 50);
+        assert_eq!(picked, v(&["Mette Fog", "Hjørring", "Budget", "Ørsted", "Skjald", "Vindmølle"]));
     }
 
     #[test]
-    fn saved_words_are_capped_like_the_desktop_prompt() {
-        let many: Vec<String> = (0..80).map(|i| format!("ord{i}")).collect();
-        let prompt = compose_initial_prompt(&many, &v(&["Mette Fog"])).unwrap();
-        assert_eq!(prompt.split(", ").count(), MAX_PROMPT_TERMS as usize + 1);
-        assert!(prompt.starts_with("ord0, ord1,") && prompt.contains("ord49") && !prompt.contains("ord50"));
+    fn corrected_words_run_most_corrected_first_and_keep_the_stored_recency_order() {
+        // The list is read most corrected first, then most recent first; the picker keeps that order.
+        let words = saved(&[("Alpha", 5), ("Beta", 2), ("Gamma", 2), ("Delta", 1)]);
+        assert_eq!(pick_words(&words, &[], "", 50), v(&["Alpha", "Beta", "Gamma", "Delta"]));
     }
 
     #[test]
-    fn the_writeup_hint_names_the_words_and_is_none_without_any() {
-        assert_eq!(compose_writeup_hint(&[], &[]), None);
-        let hint = compose_writeup_hint(&v(&["Ørsted", "Hjørring"]), &v(&["Mette Fog", "ørsted"])).unwrap();
-        assert!(hint.ends_with("Ørsted, Hjørring, Mette Fog."), "{hint}");
-        assert_eq!(hint.matches("Ørsted").count(), 1);
+    fn an_event_word_is_found_as_a_whole_word_in_any_casing() {
+        let words = saved(&[("AI", 0), ("Bergman & Co", 0), ("ørsted", 0)]);
+        // "AI" is not in "maintain", so with nothing else to go on and a list over the cap, nothing is sent.
+        assert!(pick_words(&words, &[], "Weekly maintain plan", 1).is_empty());
+        assert_eq!(pick_words(&words, &[], "Call with BERGMAN & CO and Ørsted", 2), v(&["Bergman & Co", "ørsted"]));
     }
 
     #[test]
-    fn the_writeup_hint_is_capped_tighter_than_the_speech_prompt() {
-        let many: Vec<String> = (0..80).map(|i| format!("ord{i}")).collect();
-        let hint = compose_writeup_hint(&many, &v(&["Mette Fog"])).unwrap();
-        assert!(hint.contains("ord29") && !hint.contains("ord30") && !hint.contains("Mette Fog"));
+    fn a_name_that_is_also_a_saved_word_is_written_as_saved_and_sent_once() {
+        let words = saved(&[("Ørsted", 2), ("Mette Fog", 0)]);
+        assert_eq!(pick_words(&words, &v(&["ørsted", "mette fog", "Ørsted"]), "", 50), v(&["Ørsted", "Mette Fog"]));
+    }
+
+    #[test]
+    fn unrelated_never_corrected_words_are_left_out_when_the_list_is_over_the_cap() {
+        let mut words = saved(&[("Fog", 4), ("Budget", 0)]);
+        words.extend(many(60, 0));
+        let picked = pick_words(&words, &v(&["Mette"]), "Budget", 50);
+        assert_eq!(picked, v(&["Mette", "Budget", "Fog"]));
+    }
+
+    #[test]
+    fn a_list_that_fits_under_the_cap_is_sent_whole() {
+        let words = many(40, 0);
+        assert_eq!(pick_words(&words, &v(&["Mette"]), "", 50).len(), 41);
+    }
+
+    #[test]
+    fn the_speech_prompt_is_capped_at_50() {
+        let prompt = compose_initial_prompt(&many(80, 2), &v(&["Mette Fog"]), "").unwrap();
+        let parts: Vec<&str> = prompt.split(", ").collect();
+        assert_eq!(parts.len(), 50);
+        assert_eq!((parts[0], parts[1], parts[49]), ("Mette Fog", "ord0", "ord48"));
+    }
+
+    #[test]
+    fn the_writeup_hint_is_capped_at_30_and_names_still_lead() {
+        let hint = compose_writeup_hint(&many(80, 2), &v(&["Mette Fog"]), "").unwrap();
+        assert!(hint.contains("written here when they appear in the transcript: Mette Fog, ord0,"), "{hint}");
+        assert!(hint.contains("ord28") && !hint.contains("ord29,") && !hint.contains("ord30"), "{hint}");
+        assert!(hint.ends_with("ord28."), "{hint}");
     }
 
     #[tokio::test]
-    async fn prompt_terms_follow_the_dictionary_order_and_cap() {
+    async fn prompt_words_follow_corrections_then_recency() {
         let pool = crate::test_support::test_pool().await;
-        assert!(prompt_terms(&pool).await.is_empty());
-        for t in ["Alpha", "Beta"] {
-            DictionaryRepository::create_term(&pool, t).await.unwrap();
-        }
+        assert!(prompt_words(&pool).await.is_empty());
+        DictionaryRepository::create_term(&pool, "Alpha").await.unwrap();
         DictionaryRepository::record_correction(&pool, "Beta", "bata", "dictation").await.unwrap();
-        assert_eq!(prompt_terms(&pool).await, v(&["Beta", "Alpha"]));
+        DictionaryRepository::record_correction(&pool, "Gamma", "gama", "dictation").await.unwrap();
+        DictionaryRepository::record_correction(&pool, "Gamma", "gama", "dictation").await.unwrap();
+        assert_eq!(prompt_words(&pool).await, saved(&[("Gamma", 2), ("Beta", 1), ("Alpha", 0)]));
+    }
+
+    #[tokio::test]
+    async fn correcting_a_word_added_by_hand_counts_that_correction_once() {
+        let pool = crate::test_support::test_pool().await;
+        DictionaryRepository::create_term(&pool, "Hjørring").await.unwrap();
+        assert_eq!(prompt_words(&pool).await, saved(&[("Hjørring", 0)]));
+        DictionaryRepository::record_correction(&pool, "hjørring", "jørring", "correction").await.unwrap();
+        assert_eq!(prompt_words(&pool).await[0].corrected, 1);
+        DictionaryRepository::record_correction(&pool, "Hjørring", "jorring", "correction").await.unwrap();
+        assert_eq!(prompt_words(&pool).await[0].corrected, 2);
     }
 }

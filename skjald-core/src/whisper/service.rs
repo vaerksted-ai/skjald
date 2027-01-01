@@ -50,8 +50,10 @@ pub struct WhisperService {
 
 #[derive(Default)]
 struct PromptWords {
-    terms: Vec<String>,
+    terms: Vec<crate::dictionary::SavedWord>,
     attendees: Vec<String>,
+    /// The title and description of the calendar event, when known: saved words in it come first.
+    event_text: String,
 }
 
 impl WhisperService {
@@ -67,7 +69,7 @@ impl WhisperService {
     }
 
     /// The saved word list (Settings > Language), most used first. Read by the next utterance.
-    pub fn set_vocabulary(&self, terms: Vec<String>) {
+    pub fn set_vocabulary(&self, terms: Vec<crate::dictionary::SavedWord>) {
         self.words.lock().unwrap_or_else(|e| e.into_inner()).terms = terms;
     }
 
@@ -77,18 +79,23 @@ impl WhisperService {
         self.words.lock().unwrap_or_else(|e| e.into_inner()).attendees = names;
     }
 
+    /// The calendar event's title and description for the meeting being read; empty clears it, like the names.
+    pub fn set_event_text(&self, text: String) {
+        self.words.lock().unwrap_or_else(|e| e.into_inner()).event_text = text;
+    }
+
     /// The `initial_prompt` for Whisper, or `None` (the call is then made as it always was) when
     /// there are no saved words and no names.
     pub fn initial_prompt(&self) -> Option<String> {
         let words = self.words.lock().unwrap_or_else(|e| e.into_inner());
-        crate::dictionary::compose_initial_prompt(&words.terms, &words.attendees)
+        crate::dictionary::compose_initial_prompt(&words.terms, &words.attendees, &words.event_text)
     }
 
     /// The `initial_prompt` with the saved words only: no names of people. For audio that belongs to no
     /// take running now (a file import), where the names kept for a recording would be someone else's.
     pub fn vocabulary_prompt(&self) -> Option<String> {
         let words = self.words.lock().unwrap_or_else(|e| e.into_inner());
-        crate::dictionary::compose_initial_prompt(&words.terms, &[])
+        crate::dictionary::compose_initial_prompt(&words.terms, &[], "")
     }
 
     pub fn engine(&self) -> &WhisperEngine {
@@ -394,6 +401,7 @@ impl WhisperService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dictionary::SavedWord;
 
     /// A file of `mb` megabytes without writing them.
     fn sparse(dir: &Path, file: &str, mb: u64) {
@@ -434,18 +442,22 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_is_the_saved_words_then_the_names_and_empty_when_there_are_none() {
+    fn the_prompt_is_the_names_then_the_saved_words_and_empty_when_there_are_none() {
         let dir = tempfile::tempdir().unwrap();
         let service = WhisperService::new(dir.path().to_path_buf(), None);
         // Nothing saved: no prompt, so the call is the one made before this existed.
         assert_eq!(service.initial_prompt(), None);
-        service.set_vocabulary(vec!["Hjørring".into(), "Ørsted".into()]);
-        assert_eq!(service.initial_prompt().as_deref(), Some("Hjørring, Ørsted"));
+        service.set_vocabulary(vec![SavedWord::new("Hjørring", 0), SavedWord::new("Ørsted", 2)]);
+        assert_eq!(service.initial_prompt().as_deref(), Some("Ørsted, Hjørring"));
         service.set_attendees(vec!["Mette Fog".into()]);
-        assert_eq!(service.initial_prompt().as_deref(), Some("Hjørring, Ørsted, Mette Fog"));
+        assert_eq!(service.initial_prompt().as_deref(), Some("Mette Fog, Ørsted, Hjørring"));
+        // A saved word in the event's text comes right after the names.
+        service.set_event_text("Visit to Hjørring".into());
+        assert_eq!(service.initial_prompt().as_deref(), Some("Mette Fog, Hjørring, Ørsted"));
+        service.set_event_text(String::new());
         // The names go with the meeting; the saved words stay.
         service.set_attendees(Vec::new());
-        assert_eq!(service.initial_prompt().as_deref(), Some("Hjørring, Ørsted"));
+        assert_eq!(service.initial_prompt().as_deref(), Some("Ørsted, Hjørring"));
         service.set_vocabulary(Vec::new());
         assert_eq!(service.initial_prompt(), None);
     }
@@ -454,8 +466,9 @@ mod tests {
     fn an_import_hint_has_the_saved_words_and_never_the_names_of_a_take() {
         let dir = tempfile::tempdir().unwrap();
         let service = WhisperService::new(dir.path().to_path_buf(), None);
-        service.set_vocabulary(vec!["Hjørring".into()]);
+        service.set_vocabulary(vec![SavedWord::new("Hjørring", 0)]);
         service.set_attendees(vec!["Mette Fog".into()]);
+        service.set_event_text("Hjørring and Ørsted".into());
         assert_eq!(service.vocabulary_prompt().as_deref(), Some("Hjørring"));
         service.set_vocabulary(Vec::new());
         assert_eq!(service.vocabulary_prompt(), None);

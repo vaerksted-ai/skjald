@@ -355,10 +355,17 @@ struct LanguagePage: View {
                     FlowLayout(spacing: 8) {
                         ForEach(terms, id: \.id) { entry in
                             Button { draft = entry.term; dialog = .edit(entry) } label: {
-                                Text(entry.term).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
-                                    .padding(.horizontal, 14).padding(.vertical, 8)
-                                    .settingsGlass(Capsule())
-                                    .contentShape(Capsule().inset(by: -6))
+                                HStack(spacing: 6) {
+                                    Text(entry.term).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
+                                    if let note = SettingsValues.correctedNote(entry.corrected) {
+                                        Text(note).font(Theme.body(12)).foregroundStyle(Theme.dim)
+                                    }
+                                }
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .settingsGlass(Capsule())
+                                .contentShape(Capsule().inset(by: -6))
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(SettingsValues.wordSpoken(term: entry.term, corrected: entry.corrected))
                             }
                             .settingsPress()
                         }

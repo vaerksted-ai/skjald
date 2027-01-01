@@ -1275,12 +1275,13 @@ async fn writeup_spelling_hint(pool: &SqlitePool, meeting_id: &str, cfg: &config
     if config::provider_leaves_device(&cfg.provider, cfg.ollama_endpoint.as_deref()) {
         return None;
     }
-    let terms = crate::dictionary::prompt_terms(pool).await;
+    let saved = crate::dictionary::prompt_words(pool).await;
+    let event_text = crate::dictionary::event_text(pool, meeting_id).await;
     let attendees = match crate::database::repositories::recording_extras::CalendarEventLink::load(pool, meeting_id).await {
         Ok(Some(link)) => link.attendees,
         _ => Vec::new(),
     };
-    crate::dictionary::compose_writeup_hint(&terms, &attendees)
+    crate::dictionary::compose_writeup_hint(&saved, &attendees, &event_text)
 }
 
 #[cfg(test)]
@@ -1853,6 +1854,39 @@ pub(crate) mod pipeline_tests {
         crate::database::repositories::dictionary::DictionaryRepository::create_term(&pool, "Hjørring").await.unwrap();
         let hint = writeup_spelling_hint(&pool, "m1", &model_cfg("builtin-ai")).await.expect("on-device gets the hint");
         assert!(hint.contains("Hjørring"), "{hint}");
+    }
+
+    #[tokio::test]
+    async fn the_writeup_hint_puts_names_then_words_from_the_event_title_then_corrected_words() {
+        use crate::database::repositories::dictionary::DictionaryRepository;
+        let pool = test_pool().await;
+        seed(&pool).await;
+        sqlx::query("UPDATE meetings SET title = 'Budget with Hjørring', calendar_event_id = 'e1', calendar_source = 'google', calendar_attendees = ? WHERE id = 'm1'")
+            .bind(r#"["Mette Fog"]"#)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for word in ["Alpha", "Hjørring", "Budget"] {
+            DictionaryRepository::create_term(&pool, word).await.unwrap();
+        }
+        DictionaryRepository::record_correction(&pool, "Ørsted", "ersted", "correction").await.unwrap();
+        let hint = writeup_spelling_hint(&pool, "m1", &model_cfg("builtin-ai")).await.unwrap();
+        let list = hint.rsplit(": ").next().unwrap().trim_end_matches('.');
+        let names: Vec<&str> = list.split(", ").collect();
+        assert_eq!(names[0], "Mette Fog");
+        let mut from_event = vec![names[1], names[2]];
+        from_event.sort();
+        assert_eq!(from_event, ["Budget", "Hjørring"]);
+        assert_eq!(&names[3..], &["Ørsted", "Alpha"]);
+
+        // A meeting that did not come from an event has no event text: the title is not read as one.
+        sqlx::query("UPDATE meetings SET calendar_event_id = NULL, calendar_attendees = NULL WHERE id = 'm1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let hint = writeup_spelling_hint(&pool, "m1", &model_cfg("builtin-ai")).await.unwrap();
+        assert!(hint.contains("transcript: Ørsted, "), "{hint}");
+        assert!(!hint.contains("Mette Fog"), "{hint}");
     }
 
     #[tokio::test]

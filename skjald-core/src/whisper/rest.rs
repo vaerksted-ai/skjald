@@ -373,9 +373,10 @@ async fn run_blocking<T: Send + 'static>(
 }
 
 /// Tells Whisper the saved words and the names of the people in this meeting before it reads the audio.
-/// The names are taken away again when the job ends.
+/// The names and the event text are taken away again when the job ends.
 async fn prime_prompt_words(service: &WhisperService, pool: &SqlitePool, meeting_id: &str) {
-    service.set_vocabulary(crate::dictionary::prompt_terms(pool).await);
+    service.set_vocabulary(crate::dictionary::prompt_words(pool).await);
+    service.set_event_text(crate::dictionary::event_text(pool, meeting_id).await);
     let attendees = match CalendarEventLink::load(pool, meeting_id).await {
         Ok(Some(link)) => link.attendees,
         _ => Vec::new(),
@@ -472,6 +473,7 @@ pub async fn run_transcribe_rest_routed(
     }
     .await;
     service.set_attendees(Vec::new());
+    service.set_event_text(String::new());
     service.release_after_batch();
     if let Some(h) = &pick.hviske {
         h.unload();
@@ -540,6 +542,7 @@ pub async fn run_retranscribe_routed(
     }
     .await;
     service.set_attendees(Vec::new());
+    service.set_event_text(String::new());
     service.release_after_batch();
     if let Some(h) = &pick.hviske {
         h.unload();
