@@ -39,6 +39,11 @@ enum Routing {
     var body: String
   }
 
+  /// The note under Record while the recording is being written up, following the same rule.
+  static func writingUpText(processOn: ProcessOn) -> String {
+    processOn == .cloud ? "Writing up in Skjald Cloud" : "Writing up on iPhone"
+  }
+
   /// The "sent" screen clears itself after this many seconds, so it needs no Done tap.
   static let deliveredClearSeconds: Double = 5
 

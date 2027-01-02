@@ -27,6 +27,9 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
   @Published private(set) var context = PhoneContext()
   @Published private(set) var consentProgress: ConsentProgress?
   @Published private(set) var isReachable = false
+  /// When the phone took a recording and started the write-up; nil once it says the write-up is ready. Shown as
+  /// "Writing up" under Record (`StartNote`). Not kept across launches.
+  @Published private(set) var writingUpSince: Date?
 
   private var progressTimer: Timer?
   private var lastDelivered: QueuedRecording?
@@ -285,6 +288,7 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
       readyInfo = ReadyInfo(
         watchId: id, meetingId: userInfo[Wire.meetingId] as? String ?? "", title: userInfo[Wire.title] as? String ?? "")
       RecordingQueue.shared.markDelivered(id)  // the write-up exists, so the import certainly happened
+      DispatchQueue.main.async { self.writingUpSince = nil }
       Self.forgetSent(recording: id)
       refresh()
       return
@@ -295,6 +299,7 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
     }
     RecordingQueue.shared.markDelivered(id)
     Self.forgetSent(recording: id)
+    DispatchQueue.main.async { self.writingUpSince = Date() }
     refresh()
   }
 }

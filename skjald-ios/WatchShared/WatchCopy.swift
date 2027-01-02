@@ -22,9 +22,6 @@ enum WatchLanguage: Equatable {
   }
 
   static var current: WatchLanguage { pick(from: Locale.preferredLanguages) }
-
-  /// For numbers: Danish writes 1,5 MB, English 1.5 MB.
-  var locale: Locale { Locale(identifier: self == .danish ? "da_DK" : "en_US") }
 }
 
 enum WatchCopy {
@@ -34,27 +31,14 @@ enum WatchCopy {
     language == .danish ? (danish[english] ?? english) : english
   }
 
-  /// "1 mark", "2 marks".
-  static func marks(_ n: Int, in language: WatchLanguage = .current) -> String {
-    switch language {
-    case .danish: return "\(n) \(n == 1 ? "markering" : "markeringer")"
-    case .english: return "\(n) \(n == 1 ? "mark" : "marks")"
-    }
-  }
-
   /// "2 of 3 agreed".
   static func agreed(_ agreed: Int, of total: Int, in language: WatchLanguage = .current) -> String {
     language == .danish ? "\(agreed) af \(total) har sagt ja" : "\(agreed) of \(total) agreed"
   }
 
-  /// "3 in queue".
-  static func inQueue(_ n: Int, in language: WatchLanguage = .current) -> String {
-    language == .danish ? "\(n) i k\u{F8}" : "\(n) in queue"
-  }
-
-  /// "1.2 MB of 3.4 MB".
-  static func sizeOf(_ done: String, _ total: String, in language: WatchLanguage = .current) -> String {
-    language == .danish ? "\(done) af \(total)" : "\(done) of \(total)"
+  /// "Ended early at 41:08. Saved." The note under Record after a recording stopped on its own.
+  static func endedEarly(at clock: String, in language: WatchLanguage = .current) -> String {
+    language == .danish ? "Stoppede efter \(clock). Gemt." : "Ended early at \(clock). Saved."
   }
 
   /// "42 min saved".
@@ -70,18 +54,12 @@ enum WatchCopy {
     }
   }
 
-  /// "1.5 MB" (Danish "1,5 MB").
-  static func megabytes(_ bytes: Int64, in language: WatchLanguage = .current) -> String {
-    String(format: "%.1f MB", locale: language.locale, Double(bytes) / 1_048_576)
-  }
-
   /// English text to Danish. Every screen, button, notice and failure line on the wrist. Wording is the
   /// phone's: referat for the write-up, optag for record, telefon for the phone.
   static let danish: [String: String] = [
     // Idle
     "Record": "Optag",
     "Everyone must agree before it records.": "Alle skal sige ja, f\u{F8}r der optages.",
-    "Announce before recording is on.": "Du skal sige det h\u{F8}jt, f\u{F8}r der optages.",
     // Consent
     "Tell the room": "Sig det til rummet",
     "Said it, start": "Sagt, start",
@@ -99,7 +77,7 @@ enum WatchCopy {
     "Paused. Tap to continue": "P\u{E5} pause. Tryk for at forts\u{E6}tte",
     "Recording is paused. Continue recording": "Optagelsen er sat p\u{E5} pause. Forts\u{E6}t optagelsen",
     "Paused": "P\u{E5} pause",
-    "Tap the wave to mark": "Tryk p\u{E5} b\u{F8}lgen for at markere",
+    "Marked": "Mark\u{E9}ret",
     "Saved on watch": "Gemt p\u{E5} uret",
     "Hold to stop": "Hold nede for at stoppe",
     "Stop recording": "Stop optagelsen",
@@ -107,7 +85,6 @@ enum WatchCopy {
     "Pause recording": "S\u{E6}t optagelsen p\u{E5} pause",
     // Queue
     "Waiting for iPhone": "Venter p\u{E5} iPhone",
-    "Sends when your phone is in range.": "Sendes, n\u{E5}r din telefon er i n\u{E6}rheden.",
     "Uploading": "Uploader",
     "Sending to iPhone": "Sender til iPhone",
     "You can lower your wrist. It keeps going.": "Du kan s\u{E6}nke armen. Det forts\u{E6}tter.",
@@ -117,9 +94,9 @@ enum WatchCopy {
     "Being written up in Skjald Cloud.": "Referatet skrives i Skjald Cloud.",
     "Your phone writes it up.": "Din telefon skriver referatet.",
     "Ready on iPhone": "Klar p\u{E5} iPhone",
-    "Write-up finished. Open it on your phone.": "Referatet er f\u{E6}rdigt. \u{C5}bn det p\u{E5} din telefon.",
-    "Open on iPhone": "\u{C5}bn p\u{E5} iPhone",
-    "Done": "F\u{E6}rdig",
+    "Writing up on iPhone": "Skrives op p\u{E5} iPhone",
+    "Writing up in Skjald Cloud": "Skrives op i Skjald Cloud",
+    "Open": "\u{C5}bn",
     // Failures
     "Open Skjald on your iPhone first.": "\u{C5}bn f\u{F8}rst Skjald p\u{E5} din iPhone.",
     "Allow the microphone in Settings.": "Tillad mikrofonen i Indstillinger.",

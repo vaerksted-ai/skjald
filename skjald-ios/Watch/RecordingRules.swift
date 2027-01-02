@@ -1,7 +1,7 @@
 import Foundation
 
 /// The rules of the recording screen's controls (handoff T-26 and T-27): the press-and-hold on Stop, a
-/// deliberate Pause, the length limit and the first-time mark hint. Plain Swift, so
+/// deliberate Pause, the length limit, the ended-early notice and the note under Record. Plain Swift, so
 /// `scripts/test-watch-logic.sh` checks them on the Mac. `Recorder` and `RecordingView` apply them.
 
 /// Stop needs a press and hold, so a brush of the wrist does not end a meeting. While the finger is
@@ -62,34 +62,61 @@ enum RecordingLimit {
   static func reached(recordedSeconds: TimeInterval) -> Bool { recordedSeconds >= Self.recordedSeconds }
 }
 
-/// "Tap the wave to mark", under the wave, during the first recording and until the first mark.
-enum MarkHint {
-  /// Watch-local: whether the hint has done its job (UserDefaults key).
-  static let key = "hint.markShown"
-
-  static func shouldShow(shownBefore: Bool, markCount: Int) -> Bool { !shownBefore && markCount == 0 }
-}
-
 /// What the wrist says when a recording ended without the person stopping it: the app was killed and the
 /// recording was queued at the next launch, or the wait after a call ran out. One plain line with the
-/// saved length, never anything from the audio. It stays until the person taps it away or starts
-/// another recording; the give-up also posts it as a notification.
+/// length that was saved, never anything from the audio. It shows as the note under Record until the
+/// person taps it away or starts another recording; the give-up also posts it as a notification.
 enum EarlyEndNotice {
   /// Watch-local: the line waiting to be shown (UserDefaults key). Empty when there is none.
   static let key = "notice.endedEarly"
   static func title(in language: WatchLanguage = .current) -> String { WatchCopy.t("Recording ended early", in: language) }
 
-  /// "42 min saved". Under a minute says so, rather than showing 0.
+  /// "42 min saved". Under a minute says so, rather than showing 0. The give-up notification's body.
   static func saved(seconds: TimeInterval, in language: WatchLanguage = .current) -> String {
     let minutes = Int(seconds / 60)
     return minutes < 1 ? WatchCopy.t("Under 1 min saved", in: language) : WatchCopy.minutesSaved(minutes, in: language)
   }
 
-  /// The line on the wrist: "Recording ended early. 42 min saved."
+  /// "41:08", the recorded length at which it ended.
+  static func clock(seconds: TimeInterval) -> String {
+    let total = Int(max(0, seconds))
+    return String(format: "%02d:%02d", total / 60, total % 60)
+  }
+
+  /// The note on the wrist: "Ended early at 41:08. Saved."
   static func line(seconds: TimeInterval, in language: WatchLanguage = .current) -> String {
-    "\(title(in: language)). \(saved(seconds: seconds, in: language))."
+    WatchCopy.endedEarly(at: clock(seconds: seconds), in: language)
   }
 
   static func remember(seconds: TimeInterval) { UserDefaults.standard.set(line(seconds: seconds), forKey: key) }
   static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+}
+
+/// The one note under Record on the start screen (mockup "Core": status row). Only one shows at a time,
+/// in this order: a failure to start, an early end, a recording still waiting for the phone, a write-up
+/// that is ready, a write-up in progress. Plain rules, so `scripts/test-watch-logic.sh` checks them.
+enum StartNote: Equatable {
+  case failure(String)
+  case endedEarly(String)
+  /// Saved on the watch, the phone has not taken it yet.
+  case queued
+  /// The write-up is finished on the phone: tap to open it there.
+  case ready
+  /// The phone took the recording and is writing it up.
+  case writingUp
+
+  /// How long "writing up" stays after the phone took a recording, if the phone never says it is done
+  /// (the watch does not hear about a failed write-up). Minutes.
+  static let writingUpMinutes: Double = 30
+
+  static func pick(
+    failure: String?, endedEarly: String, queued: Bool, ready: Bool, writingUpSince: Date?, now: Date = Date()
+  ) -> StartNote? {
+    if let failure, !failure.isEmpty { return .failure(failure) }
+    if !endedEarly.isEmpty { return .endedEarly(endedEarly) }
+    if queued { return .queued }
+    if ready { return .ready }
+    if let since = writingUpSince, now.timeIntervalSince(since) < writingUpMinutes * 60 { return .writingUp }
+    return nil
+  }
 }
