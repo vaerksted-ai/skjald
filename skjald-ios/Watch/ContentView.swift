@@ -15,12 +15,9 @@ struct ContentView: View {
       } else if flow.active {
         ConsentView(flow: flow)
       } else {
-        switch transfer.phase {
-        case .sending(_, let fraction): SendingView(fraction: fraction)
-        case .delivered: DeliveredView()
-        // Queued and ready are not screens: they are the note under Record.
-        case .idle, .waiting, .ready: IdleView(flow: flow)
-        }
+        // Sending, sent, queued and ready are not screens: they are the note under Record, so Record is
+        // always there, also during a long transfer.
+        IdleView(flow: flow)
       }
     }
     .background(Color.black)
@@ -61,8 +58,18 @@ struct IdleView: View {
 
   private var note: StartNote? {
     StartNote.pick(
-      failure: flow.failure, endedEarly: earlyEnd, queued: isQueued, ready: readyInfo != nil,
-      writingUpSince: transfer.writingUpSince)
+      failure: flow.failure, endedEarly: earlyEnd, sending: sendingFraction, sent: isSent, queued: isQueued,
+      ready: readyInfo != nil, writingUpSince: transfer.writingUpSince)
+  }
+
+  private var sendingFraction: Double? {
+    if case .sending(_, let fraction) = transfer.phase { return fraction }
+    return nil
+  }
+
+  private var isSent: Bool {
+    if case .delivered = transfer.phase { return true }
+    return false
   }
 
   private var isQueued: Bool {
@@ -102,6 +109,13 @@ struct IdleView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
     }
+    // "Sent" clears itself, no tap. The task is cancelled if the screen goes away first (a recording
+    // started, or the write-up arrived), and starts again if it comes back.
+    .task(id: isSent) {
+      guard isSent else { return }
+      try? await Task.sleep(nanoseconds: UInt64(Routing.deliveredClearSeconds * 1_000_000_000))
+      if !Task.isCancelled { transfer.dismissDelivered() }
+    }
   }
 
   /// One row under Record, or nothing. Failures and an early end read in pink, and the early end goes
@@ -115,6 +129,10 @@ struct IdleView: View {
         NoteRow(dot: Palette.pink, text: text, color: Palette.pink, border: Palette.pink.opacity(0.5))
       }
       .buttonStyle(.plain)
+    case .sending(let fraction):
+      NoteRow(dot: nil, text: WatchCopy.t("Sending"), color: Palette.body, border: Palette.hairline, progress: fraction)
+    case .sent:
+      NoteRow(dot: Palette.cyan, text: WatchCopy.t("Sent"), color: Palette.cyan, border: Palette.cyan, bold: true)
     case .queued:
       NoteRow(dot: Palette.amber, text: WatchCopy.t("Waiting for iPhone"), color: Palette.waiting, border: Palette.hairline, blinks: true)
     case .ready:
@@ -145,6 +163,8 @@ struct NoteRow: View {
   var bold = false
   /// An arrow at the end of the row: it opens something.
   var chevron = false
+  /// A bar under the text, 0 to 1: a recording on its way to the phone.
+  var progress: Double?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var on = false
 
@@ -155,8 +175,20 @@ struct NoteRow: View {
           .opacity(blinks && !on ? 0.25 : 1)
           .accessibilityHidden(true)
       }
-      Text(text).scaledFont(12, weight: bold ? .semibold : .regular).foregroundStyle(color)
-        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 6) {
+        Text(text).scaledFont(12, weight: bold ? .semibold : .regular).foregroundStyle(color)
+          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        if let progress {
+          Capsule().fill(Palette.track).frame(height: 4)
+            .overlay(alignment: .leading) {
+              GeometryReader { proxy in
+                Capsule().fill(Palette.sunsetAcross).frame(width: proxy.size.width * min(1, max(0, progress)))
+              }
+            }
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+        }
+      }
       Spacer(minLength: 0)
       if chevron { Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(color).accessibilityHidden(true) }
     }
@@ -370,57 +402,6 @@ struct Waveform: View {
       }
       .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
       .contentShape(Rectangle())
-    }
-  }
-}
-
-// MARK: Handed off
-
-/// Screen 3, first half: the recording is on its way to the phone, a title and a bar. A queued recording
-/// (phone away) is not a screen; it is the note under Record.
-struct SendingView: View {
-  let fraction: Double
-
-  var body: some View {
-    FitOrScroll {
-      VStack(alignment: .leading, spacing: 0) {
-        Text(WatchCopy.t("Sending")).scaledFont(20, weight: .bold).tracking(-0.4)
-        Capsule().fill(Palette.track).frame(height: 6)
-          .overlay(alignment: .leading) {
-            GeometryReader { proxy in
-              Capsule().fill(Palette.sunsetAcross).frame(width: proxy.size.width * fraction)
-            }
-          }
-          .clipShape(Capsule()).padding(.top, 14)
-          .accessibilityHidden(true)
-        Spacer(minLength: 0)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
-    }
-  }
-}
-
-/// Screen 3, second half: a check and "Sent". Clears itself back to the start screen, where the note says
-/// it is being written up.
-struct DeliveredView: View {
-  @EnvironmentObject private var transfer: Transfer
-
-  var body: some View {
-    FitOrScroll {
-      VStack(alignment: .leading, spacing: 0) {
-        Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-          .frame(width: 30, height: 30).background(Palette.cyan).clipShape(Circle())
-          .accessibilityHidden(true)
-        Text(WatchCopy.t("Sent")).scaledFont(20, weight: .bold).tracking(-0.4).padding(.top, 10)
-        Spacer(minLength: 0)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
-    }
-    // No Done tap: the screen clears itself. The task is cancelled if the screen goes away first (a
-    // recording started, or the write-up arrived), and starts again if it comes back.
-    .task {
-      try? await Task.sleep(nanoseconds: UInt64(Routing.deliveredClearSeconds * 1_000_000_000))
-      if !Task.isCancelled { transfer.dismissDelivered() }
     }
   }
 }

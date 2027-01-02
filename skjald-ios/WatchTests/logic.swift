@@ -29,7 +29,7 @@ struct Main {
     check(ProcessOn(context: "later") == .device, "an unknown value reads as the phone")
     check(ProcessOn(context: nil) == .device, "no value reads as the phone")
 
-    check(Routing.deliveredClearSeconds == 5, "the sent screen clears itself after 5 seconds")
+    check(Routing.deliveredClearSeconds == 5, "the sent note clears itself after 5 seconds")
 
     // Consent: where everyone must agree the screen comes up whatever Announce says.
     check(ConsentRules(announce: false, strict: false).firstStep == .none, "announce off starts at once")
@@ -113,13 +113,22 @@ struct Main {
     let now = Date()
     let recent = now.addingTimeInterval(-60)
     let stale = now.addingTimeInterval(-(StartNote.writingUpMinutes * 60 + 1))
-    func pick(failure: String? = nil, early: String = "", queued: Bool = false, ready: Bool = false, writing: Date? = nil) -> StartNote? {
-      StartNote.pick(failure: failure, endedEarly: early, queued: queued, ready: ready, writingUpSince: writing, now: now)
+    func pick(
+      failure: String? = nil, early: String = "", sending: Double? = nil, sent: Bool = false, queued: Bool = false,
+      ready: Bool = false, writing: Date? = nil
+    ) -> StartNote? {
+      StartNote.pick(
+        failure: failure, endedEarly: early, sending: sending, sent: sent, queued: queued, ready: ready,
+        writingUpSince: writing, now: now)
     }
     check(pick() == nil, "no note when there is nothing to say")
     check(pick(failure: "No mic", early: "Ended", queued: true, ready: true, writing: recent) == .failure("No mic"), "a failure comes first")
     check(pick(failure: "", early: "Ended", queued: true, ready: true, writing: recent) == .endedEarly("Ended"), "an empty failure is no failure")
     check(pick(early: "Ended", queued: true, ready: true, writing: recent) == .endedEarly("Ended"), "an early end comes before the phone states")
+    check(pick(early: "Ended", sending: 0.4, sent: true) == .endedEarly("Ended"), "an early end comes before the transfer")
+    check(pick(sending: 0.4, sent: true, writing: recent) == .sending(0.4), "a transfer in progress shows its progress")
+    check(pick(sending: 0, writing: recent) == .sending(0), "a transfer at zero still shows")
+    check(pick(sent: true, writing: recent) == .sent, "sent comes before writing up")
     check(pick(queued: true, ready: true, writing: recent) == .queued, "queued comes before ready")
     check(pick(ready: true, writing: recent) == .ready, "ready comes before writing up")
     check(pick(writing: recent) == .writingUp, "writing up shows after the phone took it")

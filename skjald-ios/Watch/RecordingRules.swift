@@ -93,11 +93,16 @@ enum EarlyEndNotice {
 }
 
 /// The one note under Record on the start screen (mockup "Core": status row). Only one shows at a time,
-/// in this order: a failure to start, an early end, a recording still waiting for the phone, a write-up
-/// that is ready, a write-up in progress. Plain rules, so `scripts/test-watch-logic.sh` checks them.
+/// in this order: a failure to start, an early end, a recording on its way to the phone (with its
+/// progress), "Sent", a recording still waiting for the phone, a write-up that is ready, a write-up in
+/// progress. Record stays on the screen under every one of them. Plain rules, so `scripts/test-watch-logic.sh` checks them.
 enum StartNote: Equatable {
   case failure(String)
   case endedEarly(String)
+  /// On its way to the phone, 0 to 1. Record stays available: a long transfer must not hide it.
+  case sending(Double)
+  /// The phone has it. Clears itself after `Routing.deliveredClearSeconds`.
+  case sent
   /// Saved on the watch, the phone has not taken it yet.
   case queued
   /// The write-up is finished on the phone: tap to open it there.
@@ -110,10 +115,13 @@ enum StartNote: Equatable {
   static let writingUpMinutes: Double = 30
 
   static func pick(
-    failure: String?, endedEarly: String, queued: Bool, ready: Bool, writingUpSince: Date?, now: Date = Date()
+    failure: String?, endedEarly: String, sending: Double? = nil, sent: Bool = false, queued: Bool, ready: Bool,
+    writingUpSince: Date?, now: Date = Date()
   ) -> StartNote? {
     if let failure, !failure.isEmpty { return .failure(failure) }
     if !endedEarly.isEmpty { return .endedEarly(endedEarly) }
+    if let sending { return .sending(sending) }
+    if sent { return .sent }
     if queued { return .queued }
     if ready { return .ready }
     if let since = writingUpSince, now.timeIntervalSince(since) < writingUpMinutes * 60 { return .writingUp }

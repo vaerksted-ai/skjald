@@ -72,7 +72,7 @@ enum WatchCopy {
     "Stop recording": "Stop optagelsen",
     "Resume recording": "Forts\u{E6}t optagelsen",
     "Pause recording": "S\u{E6}t optagelsen p\u{E5} pause",
-    // Handed off
+    // Status row: on its way to the phone, and sent
     "Sending": "Sender",
     "Sent": "Sendt",
     // Strict rules

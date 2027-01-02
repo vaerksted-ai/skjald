@@ -29,7 +29,7 @@ enum Routing {
     route == .directToCloud && !directUploadImplemented ? .queue : route
   }
 
-  /// The "sent" screen clears itself after this many seconds, so it needs no Done tap.
+  /// The "Sent" note under Record clears itself after this many seconds, so it needs no Done tap.
   static let deliveredClearSeconds: Double = 5
 }
 
