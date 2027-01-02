@@ -1,11 +1,11 @@
 import Foundation
 
-/// Record -> (announce | ask the phone) -> recording. One instance owns the screens between
-/// the two; the rules are `ConsentRules` and `ConsentStep`.
+/// Record -> (say it | ask the phone) -> recording. Saying it happens on the start screen itself; only
+/// strict rules open a screen of their own. The rules are `ConsentRules` and `ConsentStep`.
 @MainActor
 final class RecordFlow: ObservableObject {
   @Published private(set) var step: ConsentStep = .none
-  /// Set while the record flow is showing (even for `.none`, for the brief start).
+  /// Set while the strict-rules screens are showing.
   @Published private(set) var active = false
   @Published var failure: String?
 
@@ -29,22 +29,42 @@ final class RecordFlow: ObservableObject {
   private var requestId: String?
   private var announcedAtMs: Double?
 
-  /// Record was pressed (button, complication, Action button, reminder).
+  /// Record was asked for from outside the start screen (complication, Action button, reminder). Strict
+  /// rules open their screen; with Announce on the start screen already shows the line to say and waits
+  /// for "Said it, start", so nothing starts here.
   func begin(recorder: Recorder, transfer: Transfer) {
-    guard !recorder.isRecording, !active else { return }
+    guard let rules = opening(recorder: recorder, transfer: transfer) else { return }
+    if rules.strict {
+      active = true
+      step = .strict
+    } else if !rules.announce {
+      Task { await start(recorder: recorder, transfer: transfer) }
+    }
+  }
+
+  /// The button on the start screen: "Record", or "Said it, start" when Announce is on.
+  func press(recorder: Recorder, transfer: Transfer) {
+    guard let rules = opening(recorder: recorder, transfer: transfer) else { return }
+    if rules.strict {
+      active = true
+      step = .strict
+    } else if rules.announce {
+      saidIt(recorder: recorder, transfer: transfer)
+    } else {
+      Task { await start(recorder: recorder, transfer: transfer) }
+    }
+  }
+
+  /// The checks both entry points share. Nil when nothing should start.
+  private func opening(recorder: Recorder, transfer: Transfer) -> ConsentRules? {
+    guard !recorder.isRecording, !active else { return nil }
     failure = nil
     // The meeting gate is the phone's (free meetings, the entry plan's month): it says when the next meeting needs a plan.
     guard transfer.context.meetingsOpen else {
       failure = Self.blockedText
-      return
+      return nil
     }
-    let rules = transfer.context.rules
-    guard rules.gated else {
-      Task { await start(recorder: recorder, transfer: transfer) }
-      return
-    }
-    active = true
-    step = rules.firstStep
+    return transfer.context.rules
   }
 
   /// "Said it, start".
@@ -98,7 +118,7 @@ final class RecordFlow: ObservableObject {
       try await recorder.start(consent: meta)
       reset()
     } catch Recorder.Failure.permissionDenied {
-      fail(WatchCopy.t("Allow the microphone in Settings."))
+      fail(WatchCopy.t("Allow mic in Settings"))
     } catch Recorder.Failure.lowStorage {
       fail(WatchCopy.t("Not enough space on the watch."))
     } catch {

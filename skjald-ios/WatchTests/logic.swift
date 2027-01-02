@@ -21,8 +21,6 @@ struct Main {
     check(Routing.decide(phoneNearby: false, processOnCloud: false, uploadFromWatch: true) == .queue, "device mode queues, toggle or not")
     check(Routing.effective(.directToCloud) == .queue, "the watch cannot upload by itself yet: direct upload falls back to the queue")
     check(Routing.effective(.viaPhone) == .viaPhone, "via phone stays")
-    check(Routing.sendingTitle(processOnCloud: true) == "Uploading", "cloud title")
-    check(Routing.sendingTitle(processOnCloud: false) == "Sending to iPhone", "device title")
 
     // Where it is written up, from the phone's context value; unknown never claims Cloud.
     check(ProcessOn(context: "device") == .device, "device")
@@ -30,12 +28,8 @@ struct Main {
     check(ProcessOn(context: "ask") == .ask, "per meeting on the phone")
     check(ProcessOn(context: "later") == .device, "an unknown value reads as the phone")
     check(ProcessOn(context: nil) == .device, "no value reads as the phone")
-    // "Sent" copy follows it (T-27); per meeting, the watch names only the phone.
-    check(Routing.deliveredCopy(processOn: .device) == .init(title: "Sent to iPhone", body: "It is being written up on your phone."), "sent, device")
-    check(Routing.deliveredCopy(processOn: .cloud) == .init(title: "Sent", body: "Being written up in Skjald Cloud."), "sent, cloud")
-    check(Routing.deliveredCopy(processOn: .ask) == .init(title: "Sent to iPhone", body: "Your phone writes it up."), "sent, decided per meeting")
 
-    check(Routing.deliveredClearSeconds == 5, "the sent screen clears itself after 5 seconds")
+    check(Routing.deliveredClearSeconds == 5, "the sent note clears itself after 5 seconds")
 
     // Consent: where everyone must agree the screen comes up whatever Announce says.
     check(ConsentRules(announce: false, strict: false).firstStep == .none, "announce off starts at once")
@@ -103,22 +97,42 @@ struct Main {
     check(!RecordingLimit.reached(recordedSeconds: 3 * 60 * 60 - 1), "under the limit")
     check(RecordingLimit.reached(recordedSeconds: 3 * 60 * 60), "at the limit")
 
-    // "Tap the wave to mark": the first time, until the first mark.
-    check(MarkHint.shouldShow(shownBefore: false, markCount: 0), "first recording, no mark yet")
-    check(!MarkHint.shouldShow(shownBefore: false, markCount: 1), "gone after the first mark")
-    check(!MarkHint.shouldShow(shownBefore: true, markCount: 0), "shown once, not again")
-
-    // A recording that ended early says so, with the saved length.
-    check(EarlyEndNotice.line(seconds: 42 * 60, in: .english) == "Recording ended early. 42 min saved.", "recovered recording, 42 minutes")
-    check(EarlyEndNotice.line(seconds: 42 * 60 + 59, in: .english) == "Recording ended early. 42 min saved.", "whole minutes, rounded down")
-    check(EarlyEndNotice.line(seconds: 3 * 60 * 60, in: .english) == "Recording ended early. 180 min saved.", "a long recording stays in minutes")
-    check(EarlyEndNotice.line(seconds: 20, in: .english) == "Recording ended early. Under 1 min saved.", "under a minute is not shown as 0")
+    // A recording that ended early says so, with the length that was saved.
+    check(EarlyEndNotice.line(seconds: 41 * 60 + 8, in: .english) == "Stopped after 41:08. Saved.", "recovered recording, 41:08")
+    check(EarlyEndNotice.line(seconds: 20, in: .english) == "Stopped after 00:20. Saved.", "under a minute keeps the clock")
+    check(EarlyEndNotice.line(seconds: 3 * 60 * 60, in: .english) == "Stopped after 180:00. Saved.", "a long recording stays in minutes")
     check(EarlyEndNotice.saved(seconds: 600, in: .english) == "10 min saved", "the give-up notification body")
+    check(EarlyEndNotice.saved(seconds: 20, in: .english) == "Under 1 min saved", "the give-up notification body under a minute")
     check(EarlyEndNotice.title(in: .english) == "Recording ended early", "the give-up notification title")
     EarlyEndNotice.remember(seconds: 120)
     check(UserDefaults.standard.string(forKey: EarlyEndNotice.key) == EarlyEndNotice.line(seconds: 120), "remembered for the next open")
     EarlyEndNotice.clear()
     check(UserDefaults.standard.string(forKey: EarlyEndNotice.key) == nil, "cleared once dismissed")
+
+    // The one note under Record: failure, early end, queued, ready, writing up, in that order.
+    let now = Date()
+    let recent = now.addingTimeInterval(-60)
+    let stale = now.addingTimeInterval(-(StartNote.writingUpMinutes * 60 + 1))
+    func pick(
+      failure: String? = nil, early: String = "", sending: Double? = nil, sent: Bool = false, queued: Bool = false,
+      ready: Bool = false, writing: Date? = nil
+    ) -> StartNote? {
+      StartNote.pick(
+        failure: failure, endedEarly: early, sending: sending, sent: sent, queued: queued, ready: ready,
+        writingUpSince: writing, now: now)
+    }
+    check(pick() == nil, "no note when there is nothing to say")
+    check(pick(failure: "No mic", early: "Ended", queued: true, ready: true, writing: recent) == .failure("No mic"), "a failure comes first")
+    check(pick(failure: "", early: "Ended", queued: true, ready: true, writing: recent) == .endedEarly("Ended"), "an empty failure is no failure")
+    check(pick(early: "Ended", queued: true, ready: true, writing: recent) == .endedEarly("Ended"), "an early end comes before the phone states")
+    check(pick(early: "Ended", sending: 0.4, sent: true) == .endedEarly("Ended"), "an early end comes before the transfer")
+    check(pick(sending: 0.4, sent: true, writing: recent) == .sending(0.4), "a transfer in progress shows its progress")
+    check(pick(sending: 0, writing: recent) == .sending(0), "a transfer at zero still shows")
+    check(pick(sent: true, writing: recent) == .sent, "sent comes before writing up")
+    check(pick(queued: true, ready: true, writing: recent) == .queued, "queued comes before ready")
+    check(pick(ready: true, writing: recent) == .ready, "ready comes before writing up")
+    check(pick(writing: recent) == .writingUp, "writing up shows after the phone took it")
+    check(pick(writing: stale) == nil, "writing up gives up after a while")
 
     // Danish on the wrist: the first Danish or English language of the watch picks the words.
     check(WatchLanguage.pick(from: ["da-DK"]) == .danish, "Danish watch")
@@ -130,28 +144,14 @@ struct Main {
     check(WatchCopy.t("Record", in: .english) == "Record", "English is the key")
     check(WatchCopy.t("Record", in: .danish) == "Optag", "Danish Record")
     check(WatchCopy.t("No such line", in: .danish) == "No such line", "a missing line shows in English")
-    // The words that reach the wrist through the rules (routing, notices) all have a Danish line.
-    for cloud in [true, false] {
-      let title = Routing.sendingTitle(processOnCloud: cloud)
-      check(WatchCopy.t(title, in: .danish) != title, "Danish sending title: \(title)")
-    }
-    for on in [ProcessOn.device, .cloud, .ask] {
-      let copy = Routing.deliveredCopy(processOn: on)
-      check(WatchCopy.t(copy.title, in: .danish) != copy.title, "Danish sent title: \(copy.title)")
-      check(WatchCopy.t(copy.body, in: .danish) != copy.body, "Danish sent body: \(copy.body)")
-    }
-    check(EarlyEndNotice.line(seconds: 42 * 60, in: .danish) == "Optagelsen sluttede for tidligt. 42 min gemt.", "Danish early end, 42 minutes")
-    check(EarlyEndNotice.line(seconds: 20, in: .danish) == "Optagelsen sluttede for tidligt. Under 1 min gemt.", "Danish early end, under a minute")
-    check(WatchCopy.marks(1, in: .danish) == "1 markering" && WatchCopy.marks(2, in: .danish) == "2 markeringer", "Danish marks")
-    check(WatchCopy.marks(1, in: .english) == "1 mark" && WatchCopy.marks(2, in: .english) == "2 marks", "English marks")
+    check(EarlyEndNotice.line(seconds: 41 * 60 + 8, in: .danish) == "Stoppede efter 41:08. Gemt.", "Danish early end, 41:08")
+    check(EarlyEndNotice.saved(seconds: 42 * 60, in: .danish) == "42 min gemt", "Danish give-up notification body")
+    check(EarlyEndNotice.saved(seconds: 20, in: .danish) == "Under 1 min gemt", "Danish give-up notification body under a minute")
     check(WatchCopy.agreed(2, of: 3, in: .english) == "2 of 3 agreed", "English agreed")
     check(WatchCopy.agreed(2, of: 3, in: .danish) == "2 af 3 har sagt ja", "Danish agreed")
-    check(WatchCopy.inQueue(3, in: .danish) == "3 i k\u{F8}", "Danish queue")
-    check(WatchCopy.megabytes(1_572_864, in: .english) == "1.5 MB", "English megabytes")
-    check(WatchCopy.megabytes(1_572_864, in: .danish) == "1,5 MB", "Danish megabytes use a comma")
     check(WatchCopy.spokenTime(minutes: 1, seconds: 2, in: .danish) == "1 minut 2 sekunder", "Danish spoken time")
     check(WatchCopy.spokenTime(minutes: 2, seconds: 1, in: .english) == "2 minutes 1 second", "English spoken time")
-    for (english, danish) in WatchCopy.danish { check(!danish.isEmpty && (danish != english || english == "REC"), "Danish line for: \(english)") }
+    for (english, danish) in WatchCopy.danish { check(!danish.isEmpty && (danish != english || english == "Start"), "Danish line for: \(english)") }
 
     print(failures == 0 ? "watch logic: all checks passed" : "watch logic: \(failures) failed")
     exit(failures == 0 ? 0 : 1)
