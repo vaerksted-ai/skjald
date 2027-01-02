@@ -118,7 +118,7 @@ final class RecordFlow: ObservableObject {
       try await recorder.start(consent: meta)
       reset()
     } catch Recorder.Failure.permissionDenied {
-      fail(WatchCopy.t("Allow the microphone in Settings."))
+      fail(WatchCopy.t("Allow mic in Settings"))
     } catch Recorder.Failure.lowStorage {
       fail(WatchCopy.t("Not enough space on the watch."))
     } catch {

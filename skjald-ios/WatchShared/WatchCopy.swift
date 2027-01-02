@@ -36,9 +36,9 @@ enum WatchCopy {
     language == .danish ? "\(agreed) af \(total) har sagt ja" : "\(agreed) of \(total) agreed"
   }
 
-  /// "Ended early at 41:08. Saved." The note under Record after a recording stopped on its own.
+  /// "Stopped after 41:08. Saved." The note under Record after a recording stopped on its own.
   static func endedEarly(at clock: String, in language: WatchLanguage = .current) -> String {
-    language == .danish ? "Stoppede efter \(clock). Gemt." : "Ended early at \(clock). Saved."
+    language == .danish ? "Stoppede efter \(clock). Gemt." : "Stopped after \(clock). Saved."
   }
 
   /// "42 min saved".
@@ -57,49 +57,32 @@ enum WatchCopy {
   /// English text to Danish. Every screen, button, notice and failure line on the wrist. Wording is the
   /// phone's: referat for the write-up, optag for record, telefon for the phone.
   static let danish: [String: String] = [
-    // Idle
+    // Start
     "Record": "Optag",
-    "Everyone must agree before it records.": "Alle skal sige ja, f\u{F8}r der optages.",
-    // Consent
-    "Tell the room": "Sig det til rummet",
-    "Said it, start": "Sagt, start",
-    "Everyone must agree": "Alle skal sige ja",
-    "Participants confirm on your iPhone first.": "Deltagerne bekr\u{E6}fter f\u{F8}rst p\u{E5} din iPhone.",
-    "Ask on iPhone": "Sp\u{F8}rg p\u{E5} iPhone",
-    "Asking on your iPhone.": "Sp\u{F8}rger p\u{E5} din iPhone.",
-    "Start recording": "Start optagelse",
-    "Waiting\u{2026}": "Venter\u{2026}",
-    "Cancel": "Annuller",
+    "Said it": "Sagt",
+    // Status row under Record
+    "Waiting for iPhone": "Venter p\u{E5} iPhone",
+    "Writing up": "Skrives op",
+    "Ready": "Klar",
     // Recording
-    "PAUSED": "PAUSE",
-    "REC": "REC",
-    "Mark this moment": "Mark\u{E9}r dette \u{F8}jeblik",
-    "Paused. Tap to continue": "P\u{E5} pause. Tryk for at forts\u{E6}tte",
+    "Paused": "Pause",
+    "Continue": "Forts\u{E6}t",
+    "Hold to stop": "Hold for stop",
     "Recording is paused. Continue recording": "Optagelsen er sat p\u{E5} pause. Forts\u{E6}t optagelsen",
-    "Paused": "P\u{E5} pause",
-    "Marked": "Mark\u{E9}ret",
-    "Saved on watch": "Gemt p\u{E5} uret",
-    "Hold to stop": "Hold nede for at stoppe",
     "Stop recording": "Stop optagelsen",
     "Resume recording": "Forts\u{E6}t optagelsen",
     "Pause recording": "S\u{E6}t optagelsen p\u{E5} pause",
-    // Queue
-    "Waiting for iPhone": "Venter p\u{E5} iPhone",
-    "Uploading": "Uploader",
-    "Sending to iPhone": "Sender til iPhone",
-    "You can lower your wrist. It keeps going.": "Du kan s\u{E6}nke armen. Det forts\u{E6}tter.",
-    "Sent to iPhone": "Sendt til iPhone",
+    // Handed off
+    "Sending": "Sender",
     "Sent": "Sendt",
-    "It is being written up on your phone.": "Referatet skrives p\u{E5} din telefon.",
-    "Being written up in Skjald Cloud.": "Referatet skrives i Skjald Cloud.",
-    "Your phone writes it up.": "Din telefon skriver referatet.",
-    "Ready on iPhone": "Klar p\u{E5} iPhone",
-    "Writing up on iPhone": "Skrives op p\u{E5} iPhone",
-    "Writing up in Skjald Cloud": "Skrives op i Skjald Cloud",
-    "Open": "\u{C5}bn",
+    // Strict rules
+    "Everyone must agree": "Alle skal sige ja",
+    "Ask on iPhone": "Sp\u{F8}rg p\u{E5} iPhone",
+    "Start": "Start",
+    "Cancel": "Annuller",
     // Failures
     "Open Skjald on your iPhone first.": "\u{C5}bn f\u{F8}rst Skjald p\u{E5} din iPhone.",
-    "Allow the microphone in Settings.": "Tillad mikrofonen i Indstillinger.",
+    "Allow mic in Settings": "Tillad mikrofon i Indstillinger",
     "Not enough space on the watch.": "Ikke nok plads p\u{E5} uret.",
     "Could not start.": "Kunne ikke starte.",
     // Notices

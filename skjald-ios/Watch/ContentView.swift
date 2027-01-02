@@ -16,8 +16,8 @@ struct ContentView: View {
         ConsentView(flow: flow)
       } else {
         switch transfer.phase {
-        case .sending(let item, let fraction): SendingView(item: item, fraction: fraction)
-        case .delivered(let item): DeliveredView(item: item)
+        case .sending(_, let fraction): SendingView(fraction: fraction)
+        case .delivered: DeliveredView()
         // Queued and ready are not screens: they are the note under Record.
         case .idle, .waiting, .ready: IdleView(flow: flow)
         }
@@ -78,16 +78,14 @@ struct IdleView: View {
   var body: some View {
     FitOrScroll {
       VStack(alignment: .leading, spacing: 0) {
+        // The line itself comes from the phone (its own wording, in the phone's language), not from this file.
         if saysLine {
-          Text(WatchCopy.t("Tell the room")).scaledFont(12).foregroundStyle(Palette.dim)
-          Text("\u{201C}\(transfer.context.announceLine)\u{201D}").scaledFont(15, weight: .semibold)
-            .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
-        } else if rules.strict {
-          Text(WatchCopy.t("Everyone must agree before it records.")).scaledFont(12).foregroundStyle(Palette.dim)
+          Text("\u{201C}\(transfer.context.announceLine)\u{201D}").scaledFont(17, weight: .semibold)
+            .fixedSize(horizontal: false, vertical: true)
         }
         Spacer(minLength: 4)
         Button { flow.press(recorder: recorder, transfer: transfer) } label: {
-          Text(WatchCopy.t(saysLine ? "Said it, start" : "Record")).scaledFont(15, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
+          Text(WatchCopy.t(saysLine ? "Said it" : "Record")).scaledFont(15, weight: .bold).frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain).foregroundStyle(.white).background(Palette.sunsetDeep).clipShape(Capsule())
         .overlay { Capsule().strokeBorder(Palette.sunsetRim, lineWidth: 1) }
@@ -126,11 +124,11 @@ struct IdleView: View {
           transfer.dismissDelivered()
         }
       } label: {
-        NoteRow(dot: nil, text: "\(WatchCopy.t("Ready on iPhone")) \u{00B7} \(WatchCopy.t("Open"))", color: Palette.cyan, border: Palette.cyan, bold: true)
+        NoteRow(dot: nil, text: WatchCopy.t("Ready"), color: Palette.cyan, border: Palette.cyan, bold: true, chevron: true)
       }
       .buttonStyle(.plain)
     case .writingUp:
-      NoteRow(dot: Palette.dim, text: WatchCopy.t(Routing.writingUpText(processOn: transfer.context.processOn)), color: Palette.body, border: Palette.hairline)
+      NoteRow(dot: Palette.dim, text: WatchCopy.t("Writing up"), color: Palette.body, border: Palette.hairline)
     case nil:
       EmptyView()
     }
@@ -145,6 +143,8 @@ struct NoteRow: View {
   var border: Color
   var blinks = false
   var bold = false
+  /// An arrow at the end of the row: it opens something.
+  var chevron = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var on = false
 
@@ -158,6 +158,7 @@ struct NoteRow: View {
       Text(text).scaledFont(12, weight: bold ? .semibold : .regular).foregroundStyle(color)
         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
+      if chevron { Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(color).accessibilityHidden(true) }
     }
     .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 32)
     .overlay(RoundedRectangle(cornerRadius: 16).stroke(border, lineWidth: 1))
@@ -178,7 +179,6 @@ struct ConsentView: View {
 
   private struct Copy {
     var title: String
-    var body: String
     var go: String
     var enabled = true
   }
@@ -187,9 +187,9 @@ struct ConsentView: View {
     switch flow.step {
     case .waiting(let agreed, let total):
       let ready = flow.step.canStart
-      return Copy(title: WatchCopy.agreed(agreed, of: total), body: WatchCopy.t("Asking on your iPhone."), go: ready ? WatchCopy.t("Start recording") : WatchCopy.t("Waiting\u{2026}"), enabled: ready)
+      return Copy(title: WatchCopy.agreed(agreed, of: total), go: WatchCopy.t("Start"), enabled: ready)
     case .strict, .announce, .none:  // only `.strict` opens this screen
-      return Copy(title: WatchCopy.t("Everyone must agree"), body: WatchCopy.t("Participants confirm on your iPhone first."), go: WatchCopy.t("Ask on iPhone"))
+      return Copy(title: WatchCopy.t("Everyone must agree"), go: WatchCopy.t("Ask on iPhone"))
     }
   }
 
@@ -198,7 +198,6 @@ struct ConsentView: View {
     FitOrScroll {
       VStack(alignment: .leading, spacing: 4) {
         Text(copy.title).scaledFont(20, weight: .bold).tracking(-0.4)
-        Text(copy.body).scaledFont(12).foregroundStyle(Palette.body).fixedSize(horizontal: false, vertical: true)
         if let failure = flow.failure { Text(failure).scaledFont(12).foregroundStyle(Palette.pink) }
         Spacer(minLength: 4)
         Button(action: go) {
@@ -231,8 +230,6 @@ struct RecordingView: View {
   @EnvironmentObject private var recorder: Recorder
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var blink = false
-  /// "Marked" shows in the status slot for a moment after a tap on the wave.
-  @State private var markedAt: Date?
   /// When the finger came down on Stop; nil when it is not held. Drives the pill's fill (`HoldToStop.fill`).
   @State private var holdStart: Date?
   /// The hold completed and Stop fired, so letting go is not a tap.
@@ -244,28 +241,25 @@ struct RecordingView: View {
         HStack {
           HStack(spacing: 5) {
             Circle().fill(Palette.pink).frame(width: 7, height: 7).opacity(recorder.paused || blink ? 1 : 0.25)
-            Text(WatchCopy.t(recorder.paused ? "PAUSED" : "REC")).scaledFont(12, design: .monospaced).foregroundStyle(Palette.pink)
+            // No label while live; the blinking dot says it. A pause, or a call that took the microphone, says so.
+            if recorder.paused || recorder.waitingToResume {
+              Text(WatchCopy.t("Paused")).scaledFont(12, design: .monospaced).foregroundStyle(Palette.pink)
+            }
           }
           Spacer()
         }
         // A graphic: fixed size, like the phone's timer.
         Text(timeString(recorder.elapsed)).font(.system(size: 38, design: .monospaced)).tracking(-1.5).monospacedDigit()
+          .foregroundStyle(recorder.paused ? Palette.dim : Color.white)
           .accessibilityLabel(Self.spokenTime(recorder.elapsed))
-        Button { mark() } label: {
-          Waveform(level: recorder.level)
-        }
-        .buttonStyle(.plain)
-        .disabled(recorder.paused)
-        .accessibilityLabel(WatchCopy.t("Mark this moment"))
+        Waveform(level: recorder.level).accessibilityHidden(true)
         if recorder.waitingToResume {
           Button { recorder.resumeIfWaiting() } label: {
-            Text(WatchCopy.t("Paused. Tap to continue")).scaledFont(13, weight: .semibold).frame(maxWidth: .infinity, minHeight: 36)
+            Text(WatchCopy.t("Continue")).scaledFont(13, weight: .semibold).frame(maxWidth: .infinity, minHeight: 36)
           }
           .buttonStyle(.plain).foregroundStyle(Palette.pink)
           .background(Capsule().stroke(Palette.pink, lineWidth: 1))
           .accessibilityLabel(WatchCopy.t("Recording is paused. Continue recording"))
-        } else {
-          statusText
         }
         Spacer(minLength: 2)
         HStack(spacing: 8) {
@@ -278,15 +272,6 @@ struct RecordingView: View {
     .onAppear {
       if reduceMotion { blink = true } else { withAnimation(.easeInOut(duration: 0.6).repeatForever()) { blink = true } }
     }
-  }
-
-  /// One slot under the wave: the pause, a moment of "Marked" after a tap, else the reassurance.
-  private var statusText: some View {
-    let marked = markedAt != nil && !recorder.paused
-    return Text(WatchCopy.t(recorder.paused ? "Paused" : (marked ? "Marked" : "Saved on watch")))
-      .scaledFont(12, design: .monospaced)
-      .foregroundStyle(recorder.paused || marked ? Palette.pink : Palette.dim)
-      .frame(maxWidth: .infinity, minHeight: 14)
   }
 
   /// Press and hold (`HoldToStop`): the glass pill fills left to right with the deep sunset gradient
@@ -345,17 +330,6 @@ struct RecordingView: View {
     .accessibilityLabel(WatchCopy.t(recorder.paused ? "Resume recording" : "Pause recording"))
   }
 
-  private func mark() {
-    guard recorder.mark() else { return }
-    WKInterfaceDevice.current().play(.click)
-    let at = Date()
-    markedAt = at
-    Task {
-      try? await Task.sleep(nanoseconds: 1_200_000_000)
-      if markedAt == at { markedAt = nil }
-    }
-  }
-
   private func stopNow() {
     WKInterfaceDevice.current().play(.click)
     Task { _ = try? await recorder.stop(); Transfer.shared.sendPending() }
@@ -402,18 +376,15 @@ struct Waveform: View {
 
 // MARK: Handed off
 
-/// Screen 3, first half: the recording is on its way to the phone. A queued recording (phone away) is not
-/// a screen; it is the note under Record.
+/// Screen 3, first half: the recording is on its way to the phone, a title and a bar. A queued recording
+/// (phone away) is not a screen; it is the note under Record.
 struct SendingView: View {
-  @EnvironmentObject private var transfer: Transfer
-  let item: QueuedRecording
   let fraction: Double
 
   var body: some View {
     FitOrScroll {
       VStack(alignment: .leading, spacing: 0) {
-        Text(WatchCopy.t(Routing.sendingTitle(processOnCloud: transfer.context.processOnCloud))).scaledFont(20, weight: .bold).tracking(-0.4)
-        Text(item.meta).scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim).padding(.top, 6)
+        Text(WatchCopy.t("Sending")).scaledFont(20, weight: .bold).tracking(-0.4)
         Capsule().fill(Palette.track).frame(height: 6)
           .overlay(alignment: .leading) {
             GeometryReader { proxy in
@@ -421,35 +392,26 @@ struct SendingView: View {
             }
           }
           .clipShape(Capsule()).padding(.top, 14)
-        HStack {
-          Spacer()
-          Text("\(Int(fraction * 100))%")
-        }
-        .scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim).padding(.top, 8)
+          .accessibilityHidden(true)
         Spacer(minLength: 0)
-        Text(WatchCopy.t("You can lower your wrist. It keeps going.")).scaledFont(12).foregroundStyle(Palette.dim)
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
     }
   }
 }
 
-/// Screen 3, second half: the phone has it. Clears itself back to the start screen, where the note says it
-/// is being written up. The copy follows where it is written up.
+/// Screen 3, second half: a check and "Sent". Clears itself back to the start screen, where the note says
+/// it is being written up.
 struct DeliveredView: View {
   @EnvironmentObject private var transfer: Transfer
-  let item: QueuedRecording
 
   var body: some View {
-    let copy = Routing.deliveredCopy(processOn: transfer.context.processOn)
     FitOrScroll {
       VStack(alignment: .leading, spacing: 0) {
         Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
           .frame(width: 30, height: 30).background(Palette.cyan).clipShape(Circle())
           .accessibilityHidden(true)
-        Text(WatchCopy.t(copy.title)).scaledFont(20, weight: .bold).tracking(-0.4).padding(.top, 10)
-        Text(item.meta).scaledFont(12, design: .monospaced).foregroundStyle(Palette.dim).padding(.top, 6)
-        Text(WatchCopy.t(copy.body)).scaledFont(12).foregroundStyle(Palette.dim).padding(.top, 8)
+        Text(WatchCopy.t("Sent")).scaledFont(20, weight: .bold).tracking(-0.4).padding(.top, 10)
         Spacer(minLength: 0)
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
